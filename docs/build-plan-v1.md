@@ -196,15 +196,19 @@ None of these block the start.
 
 ## Status on 2026-12-10
 
-Built and checked: milestones 0 to 7, except the two items below.
+Milestones 0 to 7 are built and checked.
 
-- **Notarization: done.** Apple accepted version 0.1.0. The download is `dist/HerdrPlus-0.1.0.zip`.
-- **Automatic updates: done.** The app reads `https://herdrplus.com/appcast.xml`. A test on this Mac updated 0.1.0 to 0.1.1 by itself. To publish, upload the two files in `dist/` to the website: the zip to `/downloads/`, and `appcast.xml` to the top folder.
+- **Notarization.** Apple accepted version 0.1.0. The download is `dist/HerdrPlus-0.1.0.zip`.
+- **Automatic updates.** The app reads `https://herdrplus.com/appcast.xml`. A test on this Mac updated 0.1.0 to 0.1.1 by itself.
+- **Crash reports.** After a crash, the app offers to send the report macOS wrote. It goes through the person's own mail program to `support@cloudmanic.com` (set in `CrashReporter.swift`). Nothing is sent without a click.
+- **Download page.** `site/index.html`. It is not on the web yet.
+- **License.** The app checks keys, `scripts/make-license.swift` makes them, and Settings has a "Buy a License…" button that opens `https://herdrplus.com/buy`.
 
-Not done, because each one is the owner's call:
+To put it on the web: upload `site/` to the website, the zip to `/downloads/`, and `dist/appcast.xml` to the top folder.
 
-- **Payment and the download page.** The app checks license keys, and `scripts/make-license.swift` makes them. Nothing sells them yet. This needs a price and a payment account. Also, herdrplus.com now describes a different, free product.
-- **The product name.** "Herdr" is another company's name. Decide before selling.
-- **Crash reports.** Not built. This needs a service to receive them.
+Open, from section 6 (things to decide later):
+
+- **Payment service and price.** When there is a payment page, put its address in `CHECKOUT_URL` in `site/index.html` and point `https://herdrplus.com/buy` at it. Then send each buyer a key from `scripts/make-license.swift`.
+- **The product name.** "Herdr" is another company's name. Also, herdrplus.com now describes a different, free product.
 
 Keys kept outside the repo, in `~/.config/herdr-plus/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.

@@ -20,6 +20,7 @@ Herdr Core (`hc`) must be installed on this Mac, and on each remote machine.
 | `HerdrKit/` | Swift package: Core protocol, connection, layout, worktrees, themes, config. No UI. |
 | `App/HerdrPlus/` | The Mac app (SwiftUI + SwiftTerm). |
 | `scripts/` | Build, release, icon, license and test-driver scripts. |
+| `site/` | The download page. |
 | `docs/build-plan-v1.md` | The version 1 plan. |
 
 ## Where things are kept

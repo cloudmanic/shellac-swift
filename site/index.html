@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--
+  index.html
+  Herdr Plus
+
+  Created on 2026-12-10.
+  Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+
+  The download page for the Mac app. Set CHECKOUT_URL below to the payment page; until it
+  is set, the page offers only the free trial download.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Herdr Plus for Mac</title>
+<meta name="description" content="A native Mac app for Herdr Core. Projects, spaces, tabs and split terminals that keep running when the app is closed.">
+<style>
+  :root { --bg:#fff; --text:#1d1d1f; --soft:#6e6e73; --line:#e5e5ea; --card:#f5f5f7; --accent:#2f6fed; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111214; --text:#f5f5f7; --soft:#a1a1a6; --line:#2a2b2f; --card:#1b1c1f; --accent:#5594ff; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing:antialiased; }
+  main { max-width:880px; margin:0 auto; padding:72px 24px 56px; text-align:center; }
+  img.icon { width:128px; height:128px; }
+  h1 { font-size:52px; line-height:1.08; letter-spacing:-0.02em; margin:20px 0 14px; }
+  p.lead { font-size:21px; color:var(--soft); max-width:620px; margin:0 auto 32px; }
+  .actions { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  a.button { display:inline-block; padding:13px 26px; border-radius:999px; font-weight:600; text-decoration:none; }
+  a.primary { background:var(--accent); color:#fff; }
+  a.secondary { color:var(--accent); background:var(--card); }
+  p.note { font-size:14px; color:var(--soft); margin-top:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px; margin-top:64px; text-align:left; }
+  .card { background:var(--card); border-radius:18px; padding:24px; }
+  .card h2 { font-size:19px; margin:0 0 6px; }
+  .card p { margin:0; color:var(--soft); font-size:15px; }
+  footer { border-top:1px solid var(--line); margin-top:64px; padding-top:24px; font-size:13px; color:var(--soft); }
+  code { font:14px "SF Mono", ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <img class="icon" src="icon.png" alt="Herdr Plus icon">
+  <h1>Your agents, in one calm window.</h1>
+  <p class="lead">Herdr Plus is a native Mac app for Herdr Core. Group your terminals into projects and spaces. They keep running when you close the app.</p>
+  <div class="actions">
+    <a class="button primary" id="download" href="downloads/HerdrPlus-0.1.0.zip">Download for Mac</a>
+    <a class="button secondary" id="buy" href="#" hidden>Buy a License</a>
+  </div>
+  <p class="note">Free for 14 days. Then a one-time purchase. Needs macOS 14 or later and Herdr Core.</p>
+
+  <div class="grid">
+    <div class="card"><h2>Projects and spaces</h2><p>One project, many spaces. Each space holds tabs, and each tab splits into panes.</p></div>
+    <div class="card"><h2>Nothing stops</h2><p>Terminals live in Herdr Core on the machine. Quit the app, close the lid, come back later.</p></div>
+    <div class="card"><h2>Any machine</h2><p>Connects with your Mac's own SSH. Your keys, your config. It reconnects by itself.</p></div>
+    <div class="card"><h2>Know who needs you</h2><p>See which agent is working, done, or waiting. Get a notification when one needs you.</p></div>
+    <div class="card"><h2>Worktrees</h2><p>Start a branch in its own folder and its own space with one command.</p></div>
+    <div class="card"><h2>Private</h2><p>No account. No tracking. The license check happens on your Mac.</p></div>
+  </div>
+
+  <footer>Copyright © 2026 Cloudmanic Labs, LLC. Herdr Core is a separate project and is not made by Cloudmanic Labs.</footer>
+</main>
+<script>
+  // The payment page. While this is empty the Buy button stays hidden.
+  const CHECKOUT_URL = "";
+  if (CHECKOUT_URL) {
+    const buy = document.getElementById("buy");
+    buy.href = CHECKOUT_URL;
+    buy.hidden = false;
+  }
+</script>
+</body>
+</html>

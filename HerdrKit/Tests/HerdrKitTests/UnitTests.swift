@@ -194,8 +194,10 @@ final class UnitTests: XCTestCase {
 
         var state = LocalState()
         state.projectOrder = ["A"]
+        state.lastCrashCheck = 42
         store.save(state)
-        XCTAssertEqual(store.loadState().projectOrder, ["A"])
+        // The whole state must come back, so a field left out of the loader is caught here.
+        XCTAssertEqual(store.loadState(), state)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("cache/state.json").path))
     }
 }

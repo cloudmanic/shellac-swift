@@ -43,6 +43,13 @@ struct GeneralSettings: View {
                 Toggle("When an agent finishes", isOn: $model.settings.notifyWhenDone)
                 Toggle("Play a sound", isOn: $model.settings.notificationSound)
             }
+            Section {
+                Toggle("Offer to send a report after a crash", isOn: $model.settings.offerCrashReports)
+            } header: {
+                Text("Crash Reports")
+            } footer: {
+                Text("Nothing is sent by itself. You see the report and send it from your own mail program.")
+            }
             Section("Terminals") {
                 Toggle("Ask before closing a terminal with a running agent", isOn: $model.settings.confirmCloseRunningTerminal)
             }

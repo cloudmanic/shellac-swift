@@ -111,6 +111,7 @@ final class DebugBridge {
                     try? out.write(toFile: arg, atomically: true, encoding: .utf8)
                 }
             }
+        case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
         case "dump": dump(to: arg)
         case "quit": NSApp.terminate(nil)
@@ -139,6 +140,8 @@ final class DebugBridge {
     private func dump(to path: String) {
         let model = AppModel.shared
         var out = "theme=\(model.theme.id)\n"
+        out += "crashPending=\(CrashReporter.shared.pending?.lastPathComponent ?? "-")\n"
+        out += "crashNewest=\(CrashReporter.newestReport(after: .distantPast)?.lastPathComponent ?? "-") lastCheck=\(model.state.lastCrashCheck ?? -1) offer=\(model.settings.offerCrashReports)\n"
         // The window number lets a script capture this window with `screencapture -l`.
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) {
             out += "window=\(window.windowNumber)\n"

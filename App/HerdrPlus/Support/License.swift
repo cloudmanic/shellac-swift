@@ -34,6 +34,9 @@ final class LicenseManager: ObservableObject {
     private let keychainService = "com.cloudmanic.herdrplus.license"
     private let firstRunKey = "firstRunDate"
 
+    /// Where a person buys a license.
+    static let buyURL = URL(string: "https://herdrplus.com/buy")!
+
     /// Works out the status from a saved key, or from how long the trial has run.
     func start() {
         if let saved = readKeychain(), let email = Self.verify(saved) {
@@ -132,8 +135,12 @@ struct LicenseSettings: View {
                             .font(.system(.body, design: .monospaced))
                             .lineLimit(3, reservesSpace: true)
                     }
-                    Button("Activate") { rejected = !license.activate(key) }
-                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    HStack {
+                        Button("Activate") { rejected = !license.activate(key) }
+                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Spacer()
+                        Button("Buy a License…") { NSWorkspace.shared.open(LicenseManager.buyURL) }
+                    }
                     if rejected {
                         Text("That key is not valid. Check that all of it was copied.").foregroundStyle(.red).font(.callout)
                     }

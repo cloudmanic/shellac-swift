@@ -69,6 +69,7 @@ struct WelcomeView: View {
 /// that sit above both.
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var crashes = CrashReporter.shared
     @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -112,6 +113,13 @@ struct RootView: View {
             Button("Cancel", role: .cancel) {}
         } message: { prompt in
             Text(prompt.message)
+        }
+        .alert("Herdr Plus quit unexpectedly last time", isPresented: Binding(get: { crashes.pending != nil }, set: { if !$0 { crashes.dismiss() } })) {
+            Button("Send Report…") { crashes.send() }
+            Button("Show Report") { crashes.reveal() }
+            Button("Don’t Send", role: .cancel) { crashes.dismiss() }
+        } message: {
+            Text("You can send the crash report to help fix the problem. It holds technical details about the app and this Mac. Nothing is sent unless you choose to send it.")
         }
         .alert("Something went wrong", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}

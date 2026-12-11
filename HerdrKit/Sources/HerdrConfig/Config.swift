@@ -75,6 +75,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var notificationSound: Bool = true
     public var confirmCloseRunningTerminal: Bool = true
     public var scrollbackLines: Int = 5000
+    public var offerCrashReports: Bool = true
 
     /// Default settings.
     public init() {}
@@ -91,6 +92,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notificationSound = try c.decodeIfPresent(Bool.self, forKey: .notificationSound) ?? d.notificationSound
         confirmCloseRunningTerminal = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunningTerminal) ?? d.confirmCloseRunningTerminal
         scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? d.scrollbackLines
+        offerCrashReports = try c.decodeIfPresent(Bool.self, forKey: .offerCrashReports) ?? d.offerCrashReports
     }
 }
 
@@ -110,6 +112,8 @@ public struct LocalState: Codable, Equatable, Sendable {
     public var sidebarWidth: Double = 250
     /// The last agent turn the person has seen per terminal, keyed by `machineID/address`.
     public var seenTurns: [String: Int] = [:]
+    /// When crash reports were last looked for, in seconds since 1970. Older reports are not offered again.
+    public var lastCrashCheck: Double?
 
     /// Empty state.
     public init() {}
@@ -126,6 +130,7 @@ public struct LocalState: Codable, Equatable, Sendable {
         collapsedProjects = try c.decodeIfPresent([String].self, forKey: .collapsedProjects) ?? []
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 250
         seenTurns = try c.decodeIfPresent([String: Int].self, forKey: .seenTurns) ?? [:]
+        lastCrashCheck = try c.decodeIfPresent(Double.self, forKey: .lastCrashCheck)
     }
 }
 

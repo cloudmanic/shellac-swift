@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             AppModel.shared.start()
             LicenseManager.shared.start()
+            CrashReporter.shared.start(model: AppModel.shared)
             #if DEBUG
             DebugBridge.shared.start()
             #endif
