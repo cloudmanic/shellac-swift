@@ -102,13 +102,13 @@ struct SpaceRow: View {
                             GitDrift(status: git).layoutPriority(2)
                         }
                     }
-                    .font(.system(size: theme.metrics.uiFontSize - 2.5))
+                    .font(.system(size: theme.metrics.uiFontSize - 1))
                     .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
                 }
             }
             Spacer(minLength: 4)
             if isWorktree, let git {
-                GitDrift(status: git).font(.system(size: theme.metrics.uiFontSize - 2.5))
+                GitDrift(status: git).font(.system(size: theme.metrics.uiFontSize - 1))
             }
             if offline {
                 Image(systemName: "bolt.slash")
@@ -122,7 +122,7 @@ struct SpaceRow: View {
         .padding(.leading, 10)
         .padding(.trailing, 10)
         .frame(height: isWorktree ? theme.metrics.sidebarRowHeight - 4 : nil)
-        .frame(minHeight: isWorktree ? nil : theme.metrics.sidebarRowHeight + (machine != nil || git != nil ? 6 : 0))
+        .frame(minHeight: isWorktree ? nil : theme.metrics.sidebarRowHeight + (machine != nil || git != nil ? 9 : 0))
         .background(
             RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius)
                 .fill(SwiftUI.Color(selected ? theme.interface.selection : theme.interface.hover).opacity(selected || hovering ? 1 : 0))
