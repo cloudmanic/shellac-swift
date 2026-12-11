@@ -113,6 +113,11 @@ final class DebugBridge {
             }
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
+        case "open-unsorted":
+            // Opens a terminal that is in no space, the way a click on its row does.
+            for machine in model.machines {
+                if let terminal = model.store(machine.id)?.unsortedTerminals.first(where: { $0.address == arg }) { model.open(terminal: terminal, machineID: machine.id) }
+            }
         case "chat": model.toggleChat()
         case "chat-paste-image":
             // Pastes a picture file into the chat box with a real Command-V key event. The
@@ -194,6 +199,10 @@ final class DebugBridge {
             } else {
                 out += "\n"
             }
+        }
+        out += "link=\(model.lastOpenedLink?.absoluteString ?? "-")\n"
+        for machine in model.machines {
+            for terminal in model.store(machine.id)?.unsortedTerminals ?? [] { out += "unsorted \(machine.name) \(terminal.address) \(terminal.currentDirectory ?? "-")\n" }
         }
         out += "inbox=\(model.inbox.count) needsYou=\(model.needsYouCount)\n"
         out += "error=\(model.errorMessage ?? "-")\n"

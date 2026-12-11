@@ -144,10 +144,13 @@ public final class LayoutStore: ObservableObject {
 
     /// Live terminals that are in no pane of this layout: started outside the app, or left
     /// behind when their pane was removed by another client.
+    ///
+    /// A Core can also list the terminals of other machines it knows, with an address such as
+    /// `rager/t7`. Those belong to that machine's own layout, so they are not counted here.
     public var unsortedTerminals: [Terminal] {
         let panes = document.allPaneIDs
         return session.terminals.values
-            .filter { $0.isLive }
+            .filter { $0.isLive && !$0.address.contains("/") }
             .filter { t in
                 guard let pane = t.labels?[LayoutLabels.pane] else { return true }
                 return !panes.contains(pane)

@@ -102,6 +102,10 @@ struct ChatPaneView: View {
         }
         .background(SwiftUI.Color(theme.interface.content))
         .font(.system(size: theme.metrics.uiFontSize))
+        .environment(\.openURL, OpenURLAction { url in
+            model.openLink(url)
+            return .handled
+        })
         .onAppear { follow(pid); watchPaste() }
         .onChange(of: composing) { _, on in if on { model.paneFocused(machineID: ref.machineID, paneID: paneID) } }
         .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
@@ -468,9 +472,7 @@ struct UserBubble: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .textSelection(.enabled)
-            .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+        RichText(text: MarkdownText.plain(text), size: theme.metrics.uiFontSize)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(SwiftUI.Color(theme.interface.selection), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius + 4))
@@ -578,10 +580,9 @@ struct MarkdownText: View {
             ForEach(Array(Self.blocks(of: text).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .paragraph(let body):
-                    Text(Self.inline(body)).lineSpacing(3)
+                    RichText(text: Self.inline(body), size: theme.metrics.uiFontSize)
                 case .heading(let title, let level):
-                    Text(Self.inline(title))
-                        .font(.system(size: theme.metrics.uiFontSize + (level == 1 ? 5 : level == 2 ? 3 : 1), weight: .semibold))
+                    RichText(text: Self.inline(title), size: theme.metrics.uiFontSize + (level == 1 ? 5 : level == 2 ? 3 : 1), weight: .semibold)
                         .padding(.top, 3)
                 case .code(let code):
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -637,9 +638,121 @@ struct MarkdownText: View {
         return blocks
     }
 
-    /// Reads the marks inside a line: bold, italics, inline code and links.
+    /// Reads the marks inside a line: bold, italics, inline code and links. A web address
+    /// written out in plain text becomes a link too, because agents rarely mark them up.
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        return linked((try? AttributedString(markdown: text, options: options)) ?? AttributedString(text))
+    }
+
+    /// Text exactly as written, with its web addresses made into links.
+    static func plain(_ text: String) -> AttributedString {
+        linked(AttributedString(text))
+    }
+
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Makes each web address in the text a link, unless it already is one.
+    private static func linked(_ input: AttributedString) -> AttributedString {
+        var output = input
+        let string = String(input.characters)
+        guard let detector = linkDetector, string.contains("://") || string.contains("www.") else { return output }
+        for match in detector.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
+            guard let url = match.url, url.scheme == "http" || url.scheme == "https",
+                  let range = Range(match.range, in: string),
+                  let low = AttributedString.Index(range.lowerBound, within: output),
+                  let high = AttributedString.Index(range.upperBound, within: output) else { continue }
+            if output[low..<high].link == nil { output[low..<high].link = url }
+        }
+        return output
+    }
+}
+
+/// Text that can be selected and whose links act like links: the hand pointer shows over a
+/// link and one click opens it. SwiftUI's own selectable text keeps the text pointer over
+/// links, so this uses the Mac's text view.
+struct RichText: NSViewRepresentable {
+    @Environment(\.theme) private var theme
+    @Environment(\.openURL) private var openURL
+    let text: AttributedString
+    let size: Double
+    var weight: NSFont.Weight = .regular
+
+    /// Passes link clicks to the app.
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var open: (URL) -> Void = { _ in }
+
+        /// Opens a clicked link through the app, and tells the text view not to open it again.
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            if let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)) { open(url) }
+            return true
+        }
+    }
+
+    /// A text view that takes no more room than its text.
+    final class View: NSTextView {
+        /// Scrolling over a message scrolls the conversation, not the message.
+        override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    /// Builds the text view: read-only, selectable, with no background or margins of its own.
+    func makeNSView(context: Context) -> View {
+        let view = View(frame: .zero)
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.isRichText = true
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.isVerticallyResizable = false
+        view.isHorizontallyResizable = false
+        view.delegate = context.coordinator
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    /// Puts the text in the view when it, or the theme, changed.
+    func updateNSView(_ view: View, context: Context) {
+        context.coordinator.open = { openURL($0) }
+        view.linkTextAttributes = [.foregroundColor: NSColor(SwiftUI.Color(theme.interface.accent)), .cursor: NSCursor.pointingHand]
+        let styled = styledText()
+        if view.attributedString() != styled { view.textStorage?.setAttributedString(styled) }
+    }
+
+    /// The room the text needs at the width SwiftUI offers.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: View, context: Context) -> CGSize? {
+        guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
+        let offered = proposal.width ?? .infinity
+        let width = offered.isFinite && offered > 0 ? offered : 10_000
+        container.widthTracksTextView = false
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        container.widthTracksTextView = true
+        return CGSize(width: min(width, ceil(used.width) + 1), height: ceil(used.height))
+    }
+
+    /// The text with the fonts and colors of the theme. Bold, italics and inline code come
+    /// from the marks Markdown left on each run of the text.
+    private func styledText() -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        let color = NSColor(SwiftUI.Color(theme.interface.textPrimary))
+        for run in text.runs {
+            let intent = run.inlinePresentationIntent ?? []
+            var font = intent.contains(.code)
+                ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: weight)
+                : NSFont.systemFont(ofSize: size, weight: intent.contains(.stronglyEmphasized) ? .semibold : weight)
+            if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link { attributes[.link] = link }
+            out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
+        }
+        return out
     }
 }

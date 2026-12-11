@@ -86,6 +86,10 @@ final class AppModel: ObservableObject {
     private(set) var sessions: [String: MachineSession] = [:]
     private(set) var stores: [String: LayoutStore] = [:]
     private var terminalControllers: [String: TerminalController] = [:]
+    #if DEBUG
+    /// The last link a test opened.
+    var lastOpenedLink: URL?
+    #endif
     /// Panes that show the chat view in place of the terminal. Kept only while the app runs.
     @Published private(set) var chatPanes: Set<String> = []
     /// The conversation reader of each pane that has shown the chat view.
@@ -704,6 +708,55 @@ final class AppModel: ObservableObject {
             do { try await session.setLabels(terminal.address, labels.mapValues { Optional($0) }) } catch { self.report(error) }
         }
         selectTab(tab.id, in: ref)
+    }
+
+    /// Opens a terminal that is in no space, in the place a person would expect: the space
+    /// for the folder the terminal is in, else the space in front, else a new space.
+    func open(terminal: CoreTerminal, machineID: String) {
+        let folder = terminal.currentDirectory ?? ""
+        let spaces = stores[machineID]?.document.spaces ?? []
+        // The space with the longest matching folder is the closest one to the terminal.
+        let match = spaces
+            .filter { !folder.isEmpty && (folder == $0.cwd || folder.hasPrefix($0.cwd.hasSuffix("/") ? $0.cwd : $0.cwd + "/")) }
+            .max { $0.cwd.count < $1.cwd.count }
+        if let match {
+            let ref = SpaceRef(machineID: machineID, spaceID: match.id)
+            select(ref)
+            adopt(terminal: terminal, machineID: machineID, into: ref)
+        } else if let ref = selection, ref.machineID == machineID {
+            adopt(terminal: terminal, machineID: machineID, into: ref)
+        } else {
+            openInNewSpace(terminal: terminal, machineID: machineID)
+        }
+    }
+
+    /// Makes a space for a terminal that is in no space, named after the terminal's folder,
+    /// and puts the terminal in its first tab.
+    func openInNewSpace(terminal: CoreTerminal, machineID: String) {
+        guard let store = stores[machineID], let session = sessions[machineID] else { return }
+        let folder = terminal.currentDirectory ?? "~"
+        let name = (folder as NSString).lastPathComponent
+        var space = Space(name: name.isEmpty || name == "~" ? terminal.displayName : name, project: "", cwd: folder)
+        space.tabs[0].name = terminal.displayName
+        let tab = space.tabs[0]
+        store.mutate { $0.spaces.append(space) }
+        let labels = LayoutStore.labels(space: space.id, tab: tab.id, pane: tab.root.paneIDs[0])
+        Task {
+            do { try await session.setLabels(terminal.address, labels.mapValues { Optional($0) }) } catch { self.report(error) }
+        }
+        select(SpaceRef(machineID: machineID, spaceID: space.id))
+    }
+
+    /// Opens a link from a terminal or a chat in the person's default browser.
+    func openLink(_ url: URL) {
+        #if DEBUG
+        // A test reads the link from here, so that it does not open pages in the person's browser.
+        if ProcessInfo.processInfo.environment["HERDR_PLUS_DEBUG_BRIDGE"] != nil {
+            lastOpenedLink = url
+            return
+        }
+        #endif
+        NSWorkspace.shared.open(url)
     }
 
     /// Ends a terminal that is in no pane.

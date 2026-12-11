@@ -87,6 +87,8 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         view.terminalDelegate = self
         // The app draws its own mark on the focused pane, so the system ring is not wanted.
         view.focusRingType = .none
+        // A link is underlined and gets the hand pointer under the mouse, and one click opens it.
+        view.linkHighlightMode = .hover
         view.onFocus = { [weak self] in
             guard let self else { return }
             self.model?.paneFocused(machineID: self.machineID, paneID: self.paneID)
@@ -318,7 +320,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     /// Opens a clicked link in the default app.
     nonisolated func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
         guard let url = URL(string: link) else { return }
-        DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+        DispatchQueue.main.async { [weak self] in self?.model?.openLink(url) }
     }
 
     /// The bell is silent; agent state is shown by status marks and notifications instead.

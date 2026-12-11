@@ -166,7 +166,7 @@ struct ProjectSection: View {
     }
 }
 
-/// Terminals that are in no pane, with a way to bring each into the front space.
+/// Terminals that are in no space, with a way to open each one.
 struct UnsortedSection: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
@@ -180,13 +180,19 @@ struct UnsortedSection: View {
         }
         if !groups.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
-                Text("UNSORTED")
+                Text("NOT IN A SPACE")
                     .font(.system(size: theme.metrics.uiFontSize - 2.5, weight: .semibold))
                     .kerning(0.5)
                     .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
                     .padding(.leading, 23)
                     .frame(height: 26)
-                    .help("Terminals that were started outside Herdr Plus")
+                Text("Terminals that were started outside Herdr Plus. Click one to open it.")
+                    .font(.system(size: theme.metrics.uiFontSize - 2.5))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 23)
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 4)
                 ForEach(groups, id: \.0.id) { machine, terminals in
                     ForEach(terminals) { terminal in
                         UnsortedRow(machine: machine, terminal: terminal)
@@ -198,7 +204,7 @@ struct UnsortedSection: View {
     }
 }
 
-/// One unsorted terminal.
+/// One terminal that is in no space. A click opens it.
 struct UnsortedRow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
@@ -218,10 +224,11 @@ struct UnsortedRow: View {
                     .font(.system(size: theme.metrics.uiFontSize - 0.5))
                     .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
                     .lineLimit(1)
-                Text(model.machines.count > 1 ? "\(machine.name) · \(terminal.address)" : terminal.address)
+                Text(model.machines.count > 1 ? "\(machine.name) · \(folder)" : folder)
                     .font(.system(size: theme.metrics.uiFontSize - 2.5))
                     .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
                     .lineLimit(1)
+                    .truncationMode(.head)
             }
             Spacer(minLength: 4)
             if terminal.agentState != nil { StatusDot(state: terminal.agentState) }
@@ -231,19 +238,29 @@ struct UnsortedRow: View {
         .background(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius).fill(SwiftUI.Color(theme.interface.hover).opacity(hovering ? 1 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { adopt() }
+        .onTapGesture { model.open(terminal: terminal, machineID: machine.id) }
         .contextMenu {
-            Button("Open in Current Space") { adopt() }.disabled(!canAdopt)
+            Button("Open") { model.open(terminal: terminal, machineID: machine.id) }
+            Button("Open in Current Space") {
+                if let ref = model.selection { model.adopt(terminal: terminal, machineID: machine.id, into: ref) }
+            }
+            .disabled(!canAdopt)
+            Button("Open in New Space") { model.openInNewSpace(terminal: terminal, machineID: machine.id) }
             Divider()
             Button("Close Terminal", role: .destructive) { model.kill(terminal: terminal, machineID: machine.id) }
         }
-        .help(canAdopt ? "Double-click to open in the current space" : "Select a space on \(machine.name) to open this terminal")
+        .help("Click to open this terminal in a space")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
-    /// Moves the terminal into a new tab of the front space, when that space is on the same machine.
-    private func adopt() {
-        guard let ref = model.selection, ref.machineID == machine.id else { return }
-        model.adopt(terminal: terminal, machineID: machine.id, into: ref)
+    /// The folder the terminal is in, which tells a person more than the terminal's address.
+    private var folder: String {
+        let path = terminal.currentDirectory ?? ""
+        let home = "/Users/"
+        // A path in a home folder is shown from `~`, the way a shell prompt shows it.
+        if path.hasPrefix(home), let slash = path.dropFirst(home.count).firstIndex(of: "/") { return "~" + path[slash...] }
+        return path.isEmpty ? terminal.address : path
     }
 }
 
