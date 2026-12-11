@@ -14,7 +14,7 @@ import HerdrTransport
 /// Tests that talk to a real Core on this Mac, in its own session so the person's real
 /// terminals are never touched. They are skipped when Core is not installed.
 final class LiveCoreTests: XCTestCase {
-    static let session = "hpdev"
+    static let session = "hptest"
 
     /// Builds a session bound to the test Core session.
     @MainActor
@@ -193,6 +193,97 @@ final class LiveLayoutTests: XCTestCase {
         XCTAssertTrue(branches.contains("feature/hp-test"), "the branch is kept")
 
         _ = try? await session.exec(argv: ["rm", "-rf", repo, (made.path as NSString).deletingLastPathComponent])
+        session.stop()
+    }
+}
+
+/// Live tests of the real SSH path, against this Mac's own SSH server. Skipped when this Mac
+/// does not accept SSH logins by key.
+final class LiveSSHTests: XCTestCase {
+    static let options = "-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o LogLevel=ERROR"
+
+    /// True when `ssh localhost` works without asking anything.
+    func sshAvailable() -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        p.arguments = Self.options.split(separator: " ").map(String.init) + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "localhost", "true"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    /// Connects over SSH, runs a terminal, then cuts the SSH process and checks that the
+    /// session reconnects by itself and the terminal is still there.
+    @MainActor
+    func testSSHConnectAndReconnect() async throws {
+        guard sshAvailable() else { throw XCTSkip("ssh localhost is not available") }
+        let session = MachineSession(id: "ssh") {
+            try TransportFactory.make(target: .ssh(host: "localhost"), session: "hptest-ssh", extraEnvironment: ["HERDR_PLUS_SSH_OPTIONS": Self.options])
+        }
+        session.start()
+        for _ in 0..<150 where session.phase != .connected { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(session.phase, .connected)
+        let firstEpoch = session.epoch
+
+        let term = try await session.runTerminal(cwd: "/tmp", labels: ["hp.test": "ssh"], cols: 80, rows: 24)
+        let stream = try await session.attach(term.address, cols: 80, rows: 24)
+        let collected = Collected()
+        stream.onEvent { if case .data(let d) = $0 { collected.append(d); stream.acknowledge(bytes: d.count) } }
+        stream.send(Data("echo ssh-$((40+2))\n".utf8))
+        for _ in 0..<50 where !collected.text.contains("ssh-42") { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertTrue(collected.text.contains("ssh-42"))
+
+        // Cut the line the way a network drop would: the SSH process dies under us.
+        let kill = Process()
+        kill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        kill.arguments = ["-f", "HC_SESSION='hptest-ssh' exec hc connect"]
+        try kill.run()
+        kill.waitUntilExit()
+
+        for _ in 0..<50 where session.phase == .connected { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertNotEqual(session.phase, .connected, "the drop was noticed")
+        for _ in 0..<150 where session.phase != .connected { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(session.phase, .connected, "it reconnected by itself")
+        XCTAssertGreaterThan(session.epoch, firstEpoch)
+        XCTAssertNotNil(session.terminals[term.address], "the terminal survived the drop")
+
+        // The same terminal can be attached again and still holds its screen.
+        let again = try await session.attach(term.address, cols: 80, rows: 24)
+        let repaint = Collected()
+        again.onEvent { if case .data(let d) = $0 { repaint.append(d); again.acknowledge(bytes: d.count) } }
+        for _ in 0..<50 where !repaint.text.contains("ssh-42") { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertTrue(repaint.text.contains("ssh-42"), "the screen was repainted after reconnect")
+
+        again.close()
+        try await session.killTerminal(term.address)
+        session.stop()
+    }
+
+    /// A status report from a program reaches the session as a status change.
+    @MainActor
+    func testAgentStatusEvents() async throws {
+        guard TransportFactory.localCoreBinary() != nil else { throw XCTSkip("Herdr Core is not installed") }
+        let session = MachineSession(id: "status") { try TransportFactory.make(target: .local, session: LiveCoreTests.session) }
+        session.start()
+        for _ in 0..<100 where session.phase != .connected { try await Task.sleep(nanoseconds: 50_000_000) }
+        let term = try await session.runTerminal(cwd: "/tmp", labels: [:], cols: 80, rows: 24, keep: false)
+        let stream = try await session.attach(term.address, cols: 80, rows: 24)
+        stream.onEvent { if case .data(let d) = $0 { stream.acknowledge(bytes: d.count) } }
+
+        stream.send(Data("printf '\\033]7501;state=working:app=claude-code\\033\\\\'\n".utf8))
+        for _ in 0..<50 where session.terminals[term.address]?.agentState != .working { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(session.terminals[term.address]?.agentState, .working)
+        XCTAssertEqual(session.terminals[term.address]?.status?.app, "claude-code")
+
+        stream.send(Data("printf '\\033]7501;state=blocked:kind=permission:app=claude-code\\033\\\\'\n".utf8))
+        for _ in 0..<50 where session.terminals[term.address]?.agentState != .blocked { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(session.terminals[term.address]?.agentState, .blocked)
+        XCTAssertEqual(session.terminals[term.address]?.turn, 1, "leaving `working` ends a turn")
+
+        stream.close()
+        try await session.killTerminal(term.address)
         session.stop()
     }
 }

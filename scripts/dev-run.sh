@@ -19,4 +19,4 @@ mkdir -p "$HOME_DIR/config" "$HOME_DIR/cache"
 pkill -f "Debug/Herdr Plus.app/Contents/MacOS/Herdr Plus" 2>/dev/null || true
 sleep 0.5
 : > "$HOME_DIR/cache/debug-commands"
-HERDR_PLUS_HOME="$HOME_DIR" HERDR_PLUS_DEBUG_BRIDGE=1 nohup "build/Build/Products/Debug/Herdr Plus.app/Contents/MacOS/Herdr Plus" > "$HOME_DIR/cache/app.log" 2>&1 &
+HERDR_PLUS_HOME="$HOME_DIR" HERDR_PLUS_DEBUG_BRIDGE=1 HERDR_PLUS_SSH_OPTIONS="${HERDR_PLUS_SSH_OPTIONS:-}" nohup "build/Build/Products/Debug/Herdr Plus.app/Contents/MacOS/Herdr Plus" > "$HOME_DIR/cache/app.log" 2>&1 &

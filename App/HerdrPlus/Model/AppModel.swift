@@ -255,6 +255,12 @@ final class AppModel: ObservableObject {
         markSeen(machineID: machineID, paneID: paneID)
     }
 
+    /// True when the pane is the focused pane of the tab the person is looking at.
+    func isCurrentPane(machineID: String, paneID: String) -> Bool {
+        guard let ref = selection, ref.machineID == machineID, let tab = selectedTab(in: ref) else { return false }
+        return focusedPane(in: tab) == paneID
+    }
+
     /// Gives keyboard focus to the focused pane of the front tab.
     func focusCurrentTerminal() {
         DispatchQueue.main.async { [self] in

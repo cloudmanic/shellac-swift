@@ -46,7 +46,7 @@ public enum TransportFactory {
 
     /// The `ssh` arguments for a remote Core. BatchMode makes `ssh` fail instead of asking a
     /// question nobody can see; the keep-alive options find a dead line in under a minute.
-    public static func sshArguments(host: String, session: String?) -> [String] {
+    public static func sshArguments(host: String, session: String?, extraOptions: [String] = []) -> [String] {
         // A non-interactive remote shell often lacks ~/.local/bin, where Core installs itself.
         var line = "PATH=\"$HOME/.local/bin:$PATH\"; "
         if let session, !session.isEmpty { line += "HC_SESSION='\(session)' " }
@@ -57,8 +57,7 @@ public enum TransportFactory {
             "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
-            host, line,
-        ]
+        ] + extraOptions + [host, line]
     }
 
     /// Creates the transport for a target. Throws `ConnectFailure.coreMissing` when this Mac
@@ -74,9 +73,11 @@ public enum TransportFactory {
             if let session, !session.isEmpty { env["HC_SESSION"] = session } else { env.removeValue(forKey: "HC_SESSION") }
             return ProcessTransport(executable: hc, arguments: ["connect"], environment: env)
         case .ssh(let host):
+            // Extra `ssh` options for tests, so a test can use its own known-hosts file.
+            let extra = (env["HERDR_PLUS_SSH_OPTIONS"] ?? "").split(separator: " ").map(String.init)
             return ProcessTransport(
                 executable: URL(fileURLWithPath: "/usr/bin/ssh"),
-                arguments: sshArguments(host: host, session: session),
+                arguments: sshArguments(host: host, session: session, extraOptions: extra),
                 environment: env
             )
         }

@@ -48,7 +48,9 @@ final class DebugBridge {
         case "space":
             // space <project>|<name>|<cwd>
             let f = arg.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            if f.count == 3, let machine = model.machines.first { model.createSpace(machineID: machine.id, name: f[1], project: f[0], cwd: f[2]) }
+            // An optional fourth field names the machine; the first machine is used otherwise.
+            let machine = f.count > 3 ? model.machines.first { $0.name == f[3] } : model.machines.first
+            if f.count >= 3, let machine { model.createSpace(machineID: machine.id, name: f[1], project: f[0], cwd: f[2]) }
         case "tab": if let ref = model.selection { model.addTab(to: ref) }
         case "split-right": model.splitFocusedPane(axis: .horizontal)
         case "split-down": model.splitFocusedPane(axis: .vertical)
@@ -71,6 +73,18 @@ final class DebugBridge {
             // Types into the focused terminal; `<CR>` in the text is a Return.
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
                 model.controller(machineID: ref.machineID, paneID: pane).view.send(txt: arg.replacingOccurrences(of: "<CR>", with: "\r"))
+            }
+        case "keys":
+            // Sends real key-down events through the window, so the test covers the same
+            // path as the keyboard: whichever view holds the focus gets them.
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) else { break }
+            for ch in arg.replacingOccurrences(of: "<CR>", with: "\r") {
+                let text = String(ch)
+                if let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                    isARepeat: false, keyCode: ch == "\r" ? 36 : 0
+                ) { window.sendEvent(event) }
             }
         case "snapshot": snapshot(to: arg)
         case "dump": dump(to: arg)
@@ -101,7 +115,11 @@ final class DebugBridge {
         let model = AppModel.shared
         var out = "theme=\(model.theme.id)\n"
         // The window number lets a script capture this window with `screencapture -l`.
-        if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) { out += "window=\(window.windowNumber)\n" }
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) {
+            out += "window=\(window.windowNumber)\n"
+            // Which view gets the keys, so a test can tell if typing would reach a terminal.
+            out += "responder=\(window.firstResponder.map { String(describing: type(of: $0)) } ?? "-") key=\(window.isKeyWindow)\n"
+        }
         for machine in model.machines {
             let session = model.session(machine.id)
             out += "machine \(machine.name) phase=\(String(describing: session?.phase ?? .idle)) terminals=\(session?.terminals.count ?? 0)\n"

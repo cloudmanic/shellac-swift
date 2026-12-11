@@ -96,13 +96,24 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         view.onPasteFiles = { [weak self] urls in self?.pasteFiles(urls) }
         view.onMoveToWindow = { [weak self] in
             // Layout runs after the view is added, so the size is only right on the next turn.
-            DispatchQueue.main.async { self?.sync() }
+            DispatchQueue.main.async {
+                self?.sync()
+                self?.takeFocusIfCurrent()
+            }
         }
         applyAppearance()
     }
 
     /// The terminal grid the view currently fits, as last reported by the view.
     private(set) var gridSize: (cols: Int, rows: Int) = (80, 25)
+
+    /// Takes keyboard focus when this pane is the one the person is on. A pane's view can
+    /// come on screen after the model picked it, so the view must ask for the focus itself.
+    /// A text field that is being typed in keeps the focus.
+    private func takeFocusIfCurrent() {
+        guard let window = view.window, !(window.firstResponder is NSText) else { return }
+        if model?.isCurrentPane(machineID: machineID, paneID: paneID) == true { focus() }
+    }
 
     /// Gives the terminal keyboard focus.
     func focus() {
