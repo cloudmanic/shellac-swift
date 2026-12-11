@@ -34,6 +34,8 @@ final class ChatComposer: ObservableObject {
             refresh()
         }
     }
+    /// The pictures waiting to be sent with the message.
+    @Published var attachments: [ChatAttachment] = []
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var selected = 0
 

@@ -139,6 +139,11 @@ final class DebugBridge {
                 with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9
             ) { NSApp.sendEvent(event) }
+        case "chat-draft":
+            // Puts text in the chat box of the focused pane, as if the person typed it.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                model.chatComposer(machineID: ref.machineID, paneID: pane).draft = arg
+            }
         case "chat-send":
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
                 Task { try? await model.sendChat(arg, machineID: ref.machineID, paneID: pane) }

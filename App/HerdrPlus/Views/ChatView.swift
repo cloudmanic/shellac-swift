@@ -77,9 +77,10 @@ struct ChatPaneView: View {
     let paneID: String
     let terminal: CoreTerminal
     @ObservedObject var feed: ChatFeed
-    @StateObject private var input = ChatComposer()
+    /// What is typed and attached. The app keeps it for the pane, so it is still there after
+    /// the person looks at another tab or at the terminal.
+    @ObservedObject var input: ChatComposer
     @State private var pending: [PendingMessage] = []
-    @State private var attachments: [ChatAttachment] = []
     @State private var attachError: String?
     @State private var pasteMonitor: Any?
     @FocusState private var composing: Bool
@@ -134,6 +135,16 @@ struct ChatPaneView: View {
         feed.interval = terminal.agentState == .working ? 0.5 : 1.0
         feed.start()
         composing = true
+        // A text box that gets the keyboard selects all of its text. With a kept draft, the
+        // next key would then replace the draft, so the caret is put at its end.
+        for wait in [0.1, 0.35] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                guard !input.draft.isEmpty else { return }
+                let boxes = NSApp.windows.compactMap { $0.firstResponder as? NSTextView }
+                guard let view = boxes.first(where: { $0.string == input.draft }), view.selectedRange().length == view.string.utf16.count else { return }
+                view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+            }
+        }
     }
 
     /// The bar over the conversation: what this is, its state, and the way back.
@@ -226,17 +237,17 @@ struct ChatPaneView: View {
     /// The box the person types in, with the pictures waiting to be sent above it. Return
     /// sends; Option-Return starts a new line.
     private var composer: some View {
-        let ready = !input.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        let ready = !input.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !input.attachments.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
             if let attachError {
                 Label(attachError, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: theme.metrics.uiFontSize - 1))
                     .foregroundStyle(SwiftUI.Color(theme.status.error))
             }
-            if !attachments.isEmpty {
+            if !input.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(attachments) { attachment in attachmentChip(attachment) }
+                        ForEach(input.attachments) { attachment in attachmentChip(attachment) }
                     }
                     .padding(.top, 6)
                     .padding(.trailing, 6)
@@ -295,7 +306,7 @@ struct ChatPaneView: View {
             .overlay(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2).stroke(SwiftUI.Color(theme.interface.border)))
             .overlay(alignment: .topTrailing) {
                 Button {
-                    attachments.removeAll { $0.id == attachment.id }
+                    input.attachments.removeAll { $0.id == attachment.id }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
@@ -313,7 +324,7 @@ struct ChatPaneView: View {
     private func attach(_ found: [ChatAttachment]) {
         let fits = found.filter { $0.data.count <= ChatAttachment.sizeLimit }
         attachError = fits.count < found.count ? "A picture larger than 8 MB cannot be sent." : nil
-        attachments.append(contentsOf: fits)
+        input.attachments.append(contentsOf: fits)
         composing = true
     }
 
@@ -371,11 +382,11 @@ struct ChatPaneView: View {
     /// conversation shows it.
     private func send() {
         let text = input.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pictures = attachments
+        let pictures = input.attachments
         guard !text.isEmpty || !pictures.isEmpty else { return }
         input.draft = ""
         if !text.isEmpty { input.remember(text) }
-        attachments = []
+        input.attachments = []
         attachError = nil
         if text.hasPrefix("/"), pictures.isEmpty {
             run(command: text)

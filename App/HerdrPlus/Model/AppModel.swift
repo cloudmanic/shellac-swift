@@ -94,6 +94,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var chatPanes: Set<String> = []
     /// The conversation reader of each pane that has shown the chat view.
     private var chatFeeds: [String: ChatFeed] = [:]
+    /// What is typed in each pane's chat box. Kept here so a draft outlives its view.
+    private var chatComposers: [String: ChatComposer] = [:]
     private var cancellables: [String: Set<AnyCancellable>] = [:]
     private var globalCancellables = Set<AnyCancellable>()
     private var stateSave: DispatchWorkItem?
@@ -375,6 +377,7 @@ final class AppModel: ObservableObject {
                 controller.shutdown()
                 terminalControllers.removeValue(forKey: key)
                 chatFeeds.removeValue(forKey: key)?.stop()
+                chatComposers.removeValue(forKey: key)
                 chatPanes.remove(key)
             } else {
                 controller.sync()
@@ -432,6 +435,15 @@ final class AppModel: ObservableObject {
         guard let session = sessions[machineID] else { return nil }
         let made = ChatFeed(session: session)
         chatFeeds[key] = made
+        return made
+    }
+
+    /// The chat box state of a pane, made on first use.
+    func chatComposer(machineID: String, paneID: String) -> ChatComposer {
+        let key = "\(machineID)/\(paneID)"
+        if let existing = chatComposers[key] { return existing }
+        let made = ChatComposer()
+        chatComposers[key] = made
         return made
     }
 
