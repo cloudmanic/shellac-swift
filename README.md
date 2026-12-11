@@ -54,7 +54,13 @@ contain the driver.
 ## Release
 
 ```sh
-scripts/release.sh                  # signed zip in dist/
-scripts/release.sh <notary-profile> # signed and notarized
+scripts/release.sh                 # signed, notarized zip and update feed in dist/
+scripts/release.sh --no-notarize   # the same, without Apple's check
 swift scripts/make-license.swift <email>   # makes a license key
 ```
+
+Notarizing needs `NOTARY_KEY` (path to the App Store Connect `.p8`), `NOTARY_KEY_ID` and
+`NOTARY_ISSUER`. Raise the version in `project.yml` first. To publish, upload the zip to
+`https://herdrplus.com/downloads/` and `dist/appcast.xml` to `https://herdrplus.com/appcast.xml`.
+
+The signing keys are in `~/.config/herdr-plus/` and are not in this repo.

@@ -46,6 +46,7 @@ if [ "$1" != "--no-notarize" ]; then
   ditto -c -k --keepParent "$APP" "$ZIP"
 fi
 
-# Writes dist/appcast.xml, signed with the update key kept in the login keychain.
-"$SPARKLE_BIN/generate_appcast" --account herdr-plus --download-url-prefix "https://herdrplus.com/downloads/" dist >/dev/null
+# Writes dist/appcast.xml, signed with the update key. The key is read from a file, because
+# reading it from the keychain stops to ask a person.
+"$SPARKLE_BIN/generate_appcast" --ed-key-file "$HOME/.config/herdr-plus/sparkle-update-key" --download-url-prefix "https://herdrplus.com/downloads/" dist >/dev/null
 echo "Ready: $ZIP and dist/appcast.xml"

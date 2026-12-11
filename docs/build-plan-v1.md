@@ -196,12 +196,15 @@ None of these block the start.
 
 ## Status on 2026-12-10
 
-Built and checked: milestones 0 to 6, and the signing, license and packing parts of milestone 7.
+Built and checked: milestones 0 to 7, except the two items below.
 
-Not done, each needs a decision or an account:
+- **Notarization: done.** Apple accepted version 0.1.0. The download is `dist/HerdrPlus-0.1.0.zip`.
+- **Automatic updates: done.** The app reads `https://herdrplus.com/appcast.xml`. A test on this Mac updated 0.1.0 to 0.1.1 by itself. To publish, upload the two files in `dist/` to the website: the zip to `/downloads/`, and `appcast.xml` to the top folder.
 
-- **Notarization.** `scripts/release.sh <profile>` does it. It was not run, because it uploads the app to Apple.
-- **Automatic updates.** Needs a website address to host the update feed.
-- **Payment and the website.** The app checks license keys; nothing sells them yet.
+Not done, because each one is the owner's call:
+
+- **Payment and the download page.** The app checks license keys, and `scripts/make-license.swift` makes them. Nothing sells them yet. This needs a price and a payment account. Also, herdrplus.com now describes a different, free product.
 - **The product name.** "Herdr" is another company's name. Decide before selling.
-- **Notifications.** The code is in place. Nobody has seen one yet, because macOS asks the person for permission first.
+- **Crash reports.** Not built. This needs a service to receive them.
+
+Keys kept outside the repo, in `~/.config/herdr-plus/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
