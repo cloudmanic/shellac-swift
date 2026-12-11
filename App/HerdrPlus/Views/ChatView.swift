@@ -768,10 +768,12 @@ enum MarkdownBlock: Equatable {
     case paragraph(String)
     case heading(String, level: Int)
     case code(String)
+    case table(MarkdownTable)
 }
 
 /// Shows an agent's answer. Agents write Markdown; this draws the parts that matter in a
-/// chat: paragraphs with bold, italics, links and inline code, headings, lists and code blocks.
+/// chat: paragraphs with bold, italics, links and inline code, headings, lists, tables and
+/// code blocks.
 struct MarkdownText: View {
     @Environment(\.theme) private var theme
     let text: String
@@ -791,6 +793,8 @@ struct MarkdownText: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(SwiftUI.Color(theme.interface.textPrimary).opacity(0.05), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius))
+                case .table(let table):
+                    TableBlock(table: table)
                 }
             }
         }
@@ -808,9 +812,17 @@ struct MarkdownText: View {
             if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
             paragraph = []
         }
-        for raw in text.components(separatedBy: "\n") {
+        let lines = text.components(separatedBy: "\n")
+        var skip = 0
+        for (index, raw) in lines.enumerated() {
+            // The lines of a table were all read when its first line was met.
+            if skip > 0 { skip -= 1; continue }
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
+            if code == nil, let found = MarkdownTable.read(lines, at: index) {
+                flush()
+                blocks.append(.table(found.table))
+                skip = found.count - 1
+            } else if trimmed.hasPrefix("```") {
                 if let lines = code {
                     blocks.append(.code(lines.joined(separator: "\n")))
                     code = nil
@@ -866,6 +878,107 @@ struct MarkdownText: View {
             if output[low..<high].link == nil { output[low..<high].link = url }
         }
         return output
+    }
+}
+
+/// A table from an agent's answer. Columns are as wide as their text needs, and long cells
+/// wrap when the chat is narrow. Only thin lines between rows, so the words stay in front.
+struct TableBlock: View {
+    @Environment(\.theme) private var theme
+    let table: MarkdownTable
+
+    var body: some View {
+        TableLayout(columns: table.header.count) {
+            ForEach(Array(table.header.enumerated()), id: \.offset) { column, title in
+                cell(title, column: column)
+                    .font(.system(size: theme.metrics.uiFontSize - 1.5, weight: .semibold))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    .background(SwiftUI.Color(theme.interface.textPrimary).opacity(0.05))
+            }
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(row.enumerated()), id: \.offset) { column, text in
+                    cell(text, column: column)
+                        .font(.system(size: theme.metrics.uiFontSize))
+                        // Each cell draws its part of the line above its row.
+                        .overlay(alignment: .top) { Rectangle().fill(SwiftUI.Color(theme.interface.border)).frame(height: 1) }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
+        .padding(.vertical, 2)
+    }
+
+    /// One cell, with its inline marks read and its text on the side its column asks for.
+    /// It fills the room the table gives it, so shades and lines join from cell to cell.
+    private func cell(_ text: String, column: Int) -> some View {
+        let alignment = column < table.alignments.count ? table.alignments[column] : .leading
+        return Text(MarkdownText.inline(text))
+            .multilineTextAlignment(alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment == .center ? .top : alignment == .trailing ? .topTrailing : .topLeading)
+    }
+}
+
+/// Places a table's cells, given row by row. A column is as wide as its longest cell when
+/// there is room. When there is not, short columns keep their width and the long ones
+/// share what is left and wrap, so a column of numbers never takes room from sentences.
+struct TableLayout: Layout {
+    let columns: Int
+
+    /// The width of each column for the room there is.
+    static func widths(natural: [CGFloat], available: CGFloat?) -> [CGFloat] {
+        let total = natural.reduce(0, +)
+        guard let available, total > available else { return natural }
+        var widths = natural
+        var open = Set(natural.indices)
+        var room = available
+        // A column narrower than an even share keeps its width; the share then grows for the rest.
+        while let share = open.isEmpty ? nil : room / CGFloat(open.count), let fits = Optional(open.filter({ natural[$0] <= share })), !fits.isEmpty {
+            for column in fits { open.remove(column); room -= natural[column] }
+        }
+        let wanted = open.reduce(0) { $0 + natural[$1] }
+        for column in open { widths[column] = max(0, room) * natural[column] / wanted }
+        return widths
+    }
+
+    /// The column widths and row heights for a proposed width.
+    private func measure(_ subviews: Subviews, width: CGFloat?) -> (widths: [CGFloat], heights: [CGFloat]) {
+        guard columns > 0 else { return ([], []) }
+        var natural = Array(repeating: CGFloat(0), count: columns)
+        for (index, cell) in subviews.enumerated() {
+            natural[index % columns] = max(natural[index % columns], ceil(cell.sizeThatFits(.unspecified).width))
+        }
+        let widths = Self.widths(natural: natural, available: width)
+        var heights = Array(repeating: CGFloat(0), count: (subviews.count + columns - 1) / columns)
+        for (index, cell) in subviews.enumerated() {
+            let height = cell.sizeThatFits(ProposedViewSize(width: widths[index % columns], height: nil)).height
+            heights[index / columns] = max(heights[index / columns], ceil(height))
+        }
+        return (widths, heights)
+    }
+
+    /// The table's size: the sum of its columns and rows.
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let measured = measure(subviews, width: proposal.width)
+        return CGSize(width: measured.widths.reduce(0, +), height: measured.heights.reduce(0, +))
+    }
+
+    /// Puts each cell in its column and row, sized to fill both.
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let measured = measure(subviews, width: bounds.width)
+        var y = bounds.minY
+        for (row, height) in measured.heights.enumerated() {
+            var x = bounds.minX
+            for column in 0..<columns where row * columns + column < subviews.count {
+                subviews[row * columns + column].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: measured.widths[column], height: height))
+                x += measured.widths[column]
+            }
+            y += height
+        }
     }
 }
 

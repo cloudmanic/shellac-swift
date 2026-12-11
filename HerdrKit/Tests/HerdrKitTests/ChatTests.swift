@@ -235,6 +235,30 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(names, ["deploy", "it's", "ship", "tldr", "tools:lint"])
     }
 
+    /// A Markdown table is read into a header, alignments and full rows; a line with a pipe
+    /// and no divider row under it is not a table.
+    func testMarkdownTable() {
+        let lines = [
+            "| # | Name | Note |",
+            "|---|:---:|---:|",
+            "| 1 | **Huntaway** | My top pick |",
+            "| 2 | `a | b` | x \\| y |",
+            "| 3 | short |",
+            "",
+            "After the table.",
+        ]
+        let found = MarkdownTable.read(lines, at: 0)
+        XCTAssertEqual(found?.count, 5)
+        XCTAssertEqual(found?.table.header, ["#", "Name", "Note"])
+        XCTAssertEqual(found?.table.alignments, [.leading, .center, .trailing])
+        XCTAssertEqual(found?.table.rows, [["1", "**Huntaway**", "My top pick"], ["2", "`a | b`", "x | y"], ["3", "short", ""]])
+        XCTAssertNil(MarkdownTable.read(["a | b", "c | d"], at: 0))
+        XCTAssertNil(MarkdownTable.read(["| a | b |", "|---|"], at: 0))
+        XCTAssertNil(MarkdownTable.read(["| a | b |"], at: 0))
+        XCTAssertNil(MarkdownTable.divider("--- some text"))
+        XCTAssertEqual(MarkdownTable.read(["a | b", "--- | ---", "1 | 2"], at: 0)?.table.rows, [["1", "2"]])
+    }
+
     /// The model, effort, branch and context come from the answers, and a command's output
     /// changes the model and effort before the next answer.
     func testAgentStatus() {

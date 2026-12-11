@@ -148,6 +148,19 @@ final class DebugBridge {
             // Writes what the app knows about each space's git state.
             let lines = model.git.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.branch) behind=\($0.value.behind) ahead=\($0.value.ahead)" }
             try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
+        case "snapshot-markdown":
+            // Draws an agent's answer by itself, at the chat's width: "SOURCE|PATH".
+            let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let text = try? String(contentsOfFile: parts[0], encoding: .utf8) else { break }
+            let answer = MarkdownText(text: text).padding(20).frame(width: 760, alignment: .leading)
+            let page = answer.background(SwiftUI.Color(model.theme.interface.content)).environment(\.theme, model.theme)
+            let host = NSHostingView(rootView: page)
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+            }
         case "snapshot-sidebar":
             // Draws the sidebar by itself, because its see-through background does not show
             // in a window snapshot.
