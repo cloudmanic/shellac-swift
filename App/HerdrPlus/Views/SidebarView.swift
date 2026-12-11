@@ -513,8 +513,13 @@ struct SidebarView: View {
         .task {
             while !Task.isCancelled {
                 await model.refreshGit()
-                try? await Task.sleep(for: .seconds(8))
+                try? await Task.sleep(for: .seconds(4))
             }
+        }
+        // A command that just ended, such as a pull, is read at once and not on the next beat.
+        .task(id: model.foregroundSignature) {
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { await model.refreshGit() }
         }
         .contextMenu {
             Button("New Space…") { model.sheet = .newSpace(project: nil) }

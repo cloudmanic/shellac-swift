@@ -144,6 +144,10 @@ final class DebugBridge {
             // Shows a picture file large, the way a click on a pasted picture does.
             if let image = NSImage(contentsOfFile: arg) { model.preview(image, name: (arg as NSString).lastPathComponent) }
         case "git-refresh": Task { await model.refreshGit() }
+        case "git-dump":
+            // Writes what the app knows about each space's git state.
+            let lines = model.git.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.branch) behind=\($0.value.behind) ahead=\($0.value.ahead)" }
+            try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "snapshot-sidebar":
             // Draws the sidebar by itself, because its see-through background does not show
             // in a window snapshot.

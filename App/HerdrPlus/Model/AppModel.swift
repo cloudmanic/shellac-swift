@@ -1037,6 +1037,14 @@ final class AppModel: ObservableObject {
         return git["\(ref.machineID)|\(space.cwd)"]
     }
 
+    /// What runs in front in every terminal. It changes when a command starts or ends,
+    /// which is when a checkout is most likely to have changed.
+    var foregroundSignature: [String] {
+        machines.flatMap { machine in
+            (sessions[machine.id]?.terminals ?? [:]).map { "\(machine.id)/\($0.key):\($0.value.foreground?.pid ?? 0)" }
+        }.sorted()
+    }
+
     /// Reads the git state of every space again, one question per connected machine. A
     /// machine that is offline keeps what was last known about it.
     func refreshGit() async {
