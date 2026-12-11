@@ -127,9 +127,11 @@ struct LicenseSettings: View {
             }
             if case .licensed = license.status {} else {
                 Section {
-                    TextField("License key", text: $key, prompt: Text("HP1.…"), axis: .vertical)
-                        .font(.system(.body, design: .monospaced))
-                        .lineLimit(3, reservesSpace: true)
+                    LabeledContent("License key") {
+                        TextField("", text: $key, prompt: Text("HP1.…"), axis: .vertical).labelsHidden()
+                            .font(.system(.body, design: .monospaced))
+                            .lineLimit(3, reservesSpace: true)
+                    }
                     Button("Activate") { rejected = !license.activate(key) }
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if rejected {

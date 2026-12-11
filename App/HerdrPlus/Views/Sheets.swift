@@ -104,6 +104,7 @@ struct NewSpaceSheet: View {
                             ForEach(model.projectNames, id: \.self) { p in Button(p) { projectName = p } }
                         } label: { Image(systemName: "chevron.down") }
                         .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
                         .fixedSize()
                     }
                 }
@@ -112,8 +113,9 @@ struct NewSpaceSheet: View {
                         Text(model.session(machine.id)?.phase == .connected ? machine.name : "\(machine.name) (not connected)").tag(machine.id)
                     }
                 }
-                TextField("Folder", text: $folder, prompt: Text("~/code/my-app"))
-                    .font(.system(.body, design: .monospaced))
+                LabeledContent("Folder") {
+                    TextField("", text: $folder, prompt: Text("~/code/my-app")).labelsHidden().font(.system(.body, design: .monospaced))
+                }
             }
             .formStyle(.columns)
         }
@@ -176,9 +178,11 @@ struct AddMachineSheet: View {
             dismiss()
         } content: {
             Form {
-                TextField("SSH Host", text: $host, prompt: Text("user@host or an alias from ~/.ssh/config"))
-                    .font(.system(.body, design: .monospaced))
-                    .focused($hostFocused)
+                LabeledContent("SSH Host") {
+                    TextField("", text: $host, prompt: Text("user@host or an SSH alias")).labelsHidden()
+                        .font(.system(.body, design: .monospaced))
+                        .focused($hostFocused)
+                }
                 TextField("Name", text: $name, prompt: Text(trimmedHost.isEmpty ? "Optional" : trimmedHost))
             }
             .formStyle(.columns)
@@ -211,8 +215,10 @@ struct NewWorktreeSheet: View {
             confirm: "Create", canConfirm: WorktreeService.isValidBranch(trimmed) && !notARepo, working: working, error: error, onConfirm: create
         ) {
             Form {
-                TextField("Branch", text: $branch, prompt: Text("feature/my-change")).focused($branchFocused)
-                    .font(.system(.body, design: .monospaced))
+                LabeledContent("Branch") {
+                    TextField("", text: $branch, prompt: Text("feature/my-change")).labelsHidden().focused($branchFocused)
+                        .font(.system(.body, design: .monospaced))
+                }
                 if exists {
                     LabeledContent("") { Text("This branch exists and will be checked out.").font(.callout).foregroundStyle(.secondary) }
                 } else {

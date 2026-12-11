@@ -86,6 +86,10 @@ final class DebugBridge {
                     isARepeat: false, keyCode: ch == "\r" ? 36 : 0
                 ) { window.sendEvent(event) }
             }
+        case "license-verify":
+            // Checks a key without saving it, so a test never changes the real license state.
+            let f = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            if f.count == 2 { try? (LicenseManager.verify(f[1]) ?? "INVALID").write(toFile: f[0], atomically: true, encoding: .utf8) }
         case "snapshot": snapshot(to: arg)
         case "dump": dump(to: arg)
         case "quit": NSApp.terminate(nil)
@@ -117,6 +121,8 @@ final class DebugBridge {
         // The window number lets a script capture this window with `screencapture -l`.
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) {
             out += "window=\(window.windowNumber)\n"
+            // Every visible window, so a script can capture a sheet or the settings window.
+            for other in NSApp.windows where other.isVisible { out += "win \(other.windowNumber) \(other.title)\n" }
             // Which view gets the keys, so a test can tell if typing would reach a terminal.
             out += "responder=\(window.firstResponder.map { String(describing: type(of: $0)) } ?? "-") key=\(window.isKeyWindow)\n"
         }

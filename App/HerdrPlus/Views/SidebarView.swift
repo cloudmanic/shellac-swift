@@ -280,7 +280,7 @@ struct MachineRow: View {
         HStack(spacing: 8) {
             Group {
                 if info.busy {
-                    ProgressView().controlSize(.mini).scaleEffect(0.7)
+                    ProgressView().controlSize(.mini)
                 } else {
                     Circle().fill(phase == .connected ? SwiftUI.Color(theme.status.done) : SwiftUI.Color(theme.status.blocked)).frame(width: 7, height: 7)
                 }
