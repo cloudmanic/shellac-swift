@@ -59,11 +59,7 @@ struct TextPromptSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        SheetFrame(title: prompt.title, subtitle: prompt.message.isEmpty ? nil : prompt.message, confirm: prompt.confirm, canConfirm: !trimmed.isEmpty) {
-            prompt.action(trimmed)
-            dismiss()
-        } content: {
+        SheetFrame(title: prompt.title, subtitle: prompt.message.isEmpty ? nil : prompt.message, confirm: prompt.confirm, canConfirm: !trimmed.isEmpty, onConfirm: submit) {
             TextField(prompt.placeholder, text: $text)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
@@ -72,6 +68,18 @@ struct TextPromptSheet: View {
             text = prompt.initial
             focused = true
         }
+    }
+
+    /// What was typed, without spaces at the ends.
+    private var trimmed: String { text.trimmingCharacters(in: .whitespaces) }
+
+    /// Hands the text to the prompt and closes the sheet. It reads the text when it runs,
+    /// because the Return key can call a copy of this action made before the last keystroke.
+    private func submit() {
+        let value = trimmed
+        guard !value.isEmpty else { return }
+        prompt.action(value)
+        dismiss()
     }
 }
 
