@@ -316,7 +316,8 @@ struct ChatPaneView: View {
         composing = true
     }
 
-    /// Catches keys while this chat box has the keyboard: the keys of the command list, and
+    /// Catches keys while this chat box has the keyboard: the keys of the command list, the
+    /// arrows that go through sent messages, and
     /// Paste when the clipboard holds a picture. A text box pastes only text, so without this
     /// a pasted picture would do nothing.
     private func watchPaste() {
@@ -372,6 +373,7 @@ struct ChatPaneView: View {
         let pictures = attachments
         guard !text.isEmpty || !pictures.isEmpty else { return }
         input.draft = ""
+        if !text.isEmpty { input.remember(text) }
         attachments = []
         attachError = nil
         if text.hasPrefix("/"), pictures.isEmpty {
@@ -443,7 +445,8 @@ struct ChatPaneView: View {
     /// completes the name, Return takes the row, Escape closes the list. Returns true when the
     /// key was used.
     private func menuKey(_ event: NSEvent) -> Bool {
-        guard input.isOpen, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+        guard input.isOpen else { return historyKey(event) }
         switch event.keyCode {
         case 126: input.move(-1)
         case 125: input.move(1)
@@ -452,6 +455,22 @@ struct ChatPaneView: View {
         case 53: input.dismiss()
         default: return false
         }
+        return true
+    }
+
+    /// Handles the Up and Down arrows when the command list is closed: they go through the
+    /// messages the person sent, as in the agent's own terminal. Returns true when the key
+    /// was used.
+    private func historyKey(_ event: NSEvent) -> Bool {
+        guard event.keyCode == 126 || event.keyCode == 125 else { return false }
+        input.setHistory(fromConversation: feed.items.compactMap { item in
+            switch item.kind {
+            case .user(let text), .command(let text): return text
+            default: return nil
+            }
+        })
+        guard input.recall(event.keyCode == 126 ? -1 : 1) else { return false }
+        fill(input.draft)
         return true
     }
 

@@ -27,10 +27,23 @@ final class ChatComposer: ObservableObject {
     }
 
     @Published var draft = "" {
-        didSet { if draft != oldValue { refresh() } }
+        didSet {
+            guard draft != oldValue else { return }
+            // An edit of a recalled message makes it a new draft.
+            if let at = recalling, !history.indices.contains(at) || history[at] != draft { recalling = nil }
+            refresh()
+        }
     }
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var selected = 0
+
+    /// What the person sent before, oldest first. The Up and Down arrows go through it.
+    var history: [String] = []
+    /// The place in `history` that the box shows, while the person goes through it.
+    private var recalling: Int?
+    /// Messages sent from this box. The conversation loses its old messages on `/clear`, and
+    /// these stay.
+    private var sent: [String] = []
 
     private var commands = ClaudeCommands.merged(found: [])
     /// The text for which the person closed the list with Escape.
@@ -51,7 +64,8 @@ final class ChatComposer: ObservableObject {
     /// commands. After the name, it holds the command's values, when it has a fixed set.
     private func refresh() {
         var rows: [Suggestion] = []
-        if draft.hasPrefix("/"), draft != closedFor {
+        // A recalled command is shown as it was sent, with no list over it.
+        if draft.hasPrefix("/"), draft != closedFor, recalling == nil {
             let body = draft.dropFirst()
             if !body.contains(where: \.isWhitespace) {
                 rows = ClaudeCommands.matches(String(body), in: commands).map { command in
@@ -78,6 +92,42 @@ final class ChatComposer: ObservableObject {
     func move(_ by: Int) {
         guard !suggestions.isEmpty else { return }
         selected = (selected + by + suggestions.count) % suggestions.count
+    }
+
+    /// Notes a message that was sent, so that the arrows can bring it back.
+    func remember(_ text: String) {
+        if sent.last != text { sent.append(text) }
+    }
+
+    /// Sets the history from the conversation's messages, with the messages sent from this
+    /// box that the conversation no longer holds put first.
+    func setHistory(fromConversation shown: [String]) {
+        var all = sent.filter { !shown.contains($0) } + shown
+        // The same message sent twice in a row is one step, as in a shell.
+        all = all.enumerated().filter { $0.offset == 0 || all[$0.offset - 1] != $0.element }.map(\.element)
+        if all != history, recalling == nil { history = all }
+    }
+
+    /// Shows an older (`-1`) or newer (`1`) message in the box. Going through the history
+    /// starts only from an empty box, so the arrows still move the caret in a draft. Going
+    /// past the newest message gives the empty box back. False when the key is not used.
+    func recall(_ by: Int) -> Bool {
+        guard let at = recalling else {
+            guard by < 0, draft.isEmpty, let last = history.indices.last else { return false }
+            recalling = last
+            draft = history[last]
+            return true
+        }
+        let next = at + by
+        if next < 0 { return true }
+        if next >= history.count {
+            recalling = nil
+            draft = ""
+        } else {
+            recalling = next
+            draft = history[next]
+        }
+        return true
     }
 
     /// Closes the list until the text changes.

@@ -231,6 +231,7 @@ How it works:
 - When the agent asks a permission question, the chat shows a banner with a button that opens the terminal.
 - A picture can be pasted (`⌘V`) or dropped into the chat box. On send, the app copies it to the agent's machine (`terminal.put`) and pastes its path into the agent alone, which is how Claude Code attaches a picture. The picture then shows in the chat from the conversation file, so it also shows on other devices.
 - Typing `/` in the chat box shows a list of slash commands. The list holds Claude Code's own commands and the command, skill and plugin files found on the agent's machine. The arrows move the mark, Tab completes the name, Return runs the command, Escape closes the list. A command is sent as text, the same as typing it in the terminal. When a command opens a screen or asks a question in the terminal, the pane shows the terminal.
+- In an empty chat box, the Up and Down arrows go through the messages the person sent, as in the agent's terminal.
 
 Not built yet:
 
