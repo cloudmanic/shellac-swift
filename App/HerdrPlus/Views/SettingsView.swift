@@ -194,7 +194,7 @@ struct MachineSettingsRow: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !facts.hasDiskAccess, !model.state.macNoticeDone.contains(machine.id) {
+            if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !facts.hasDiskAccess {
                 macNotice(facts)
             }
         }
@@ -251,12 +251,8 @@ struct MachineSettingsRow: View {
                 .padding(6)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             }
-            HStack {
-                Button(machine.isLocal ? "Open the Setting" : "Open the Setting on \(machine.name)") {
-                    model.cores.openDiskAccessSetting(session: model.session(machine.id))
-                }
-                Spacer()
-                Button("Do Not Show Again") { model.state.macNoticeDone.append(machine.id) }
+            Button(machine.isLocal ? "Open the Setting" : "Open the Setting on \(machine.name)") {
+                model.cores.openDiskAccessSetting(session: model.session(machine.id))
             }
         }
         .padding(10)

@@ -119,8 +119,6 @@ public struct LocalState: Codable, Equatable, Sendable {
     /// When crash reports were last looked for, in seconds since 1970. Older reports are not offered again.
     public var lastCrashCheck: Double?
     /// True while the file panel shows on the right of the window.
-    /// Macs whose privacy notice the person has dealt with, by machine id.
-    public var macNoticeDone: [String] = []
     public var filePanelVisible: Bool = false
     public var filePanelWidth: Double = 300
 
@@ -140,7 +138,6 @@ public struct LocalState: Codable, Equatable, Sendable {
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 250
         seenTurns = try c.decodeIfPresent([String: Int].self, forKey: .seenTurns) ?? [:]
         lastCrashCheck = try c.decodeIfPresent(Double.self, forKey: .lastCrashCheck)
-        macNoticeDone = try c.decodeIfPresent([String].self, forKey: .macNoticeDone) ?? []
         filePanelVisible = try c.decodeIfPresent(Bool.self, forKey: .filePanelVisible) ?? false
         filePanelWidth = try c.decodeIfPresent(Double.self, forKey: .filePanelWidth) ?? 300
     }
