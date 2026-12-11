@@ -8,6 +8,7 @@
 
 #if DEBUG
 import AppKit
+import UserNotifications
 import HerdrKit
 
 /// Lets a script drive a development build, for automated checks. It reads commands, one per
@@ -90,6 +91,26 @@ final class DebugBridge {
             // Checks a key without saving it, so a test never changes the real license state.
             let f = arg.split(separator: " ", maxSplits: 1).map(String.init)
             if f.count == 2 { try? (LicenseManager.verify(f[1]) ?? "INVALID").write(toFile: f[0], atomically: true, encoding: .utf8) }
+        case "rename-space": if let ref = model.selection { model.renameSpace(ref, to: arg) }
+        case "rename-tab": if let ref = model.selection, let tab = model.selectedTab(in: ref) { model.renameTab(tab.id, in: ref, to: arg) }
+        case "paste-image":
+            // Runs the same path as pasting a picture, without touching the real clipboard.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+                if let data = rep?.representation(using: .png, properties: [:]) {
+                    model.controller(machineID: ref.machineID, paneID: pane).view.onPasteImage?(data)
+                }
+            }
+        case "notifications":
+            // Writes what macOS allows and which notifications are on screen.
+            let center = UNUserNotificationCenter.current()
+            center.getNotificationSettings { settings in
+                center.getDeliveredNotifications { shown in
+                    var out = "authorization=\(settings.authorizationStatus.rawValue) alert=\(settings.alertSetting.rawValue) center=\(settings.notificationCenterSetting.rawValue)\n"
+                    for item in shown { out += "shown \(item.date) \(item.request.identifier) | \(item.request.content.title) | \(item.request.content.subtitle) | \(item.request.content.body)\n" }
+                    try? out.write(toFile: arg, atomically: true, encoding: .utf8)
+                }
+            }
         case "snapshot": snapshot(to: arg)
         case "dump": dump(to: arg)
         case "quit": NSApp.terminate(nil)
@@ -137,6 +158,7 @@ final class DebugBridge {
                 for tab in entry.space.tabs {
                     let panes = tab.root.paneIDs.map { id in model.terminal(machineID: entry.ref.machineID, paneID: id)?.address ?? "none" }
                     out += "    tab \(tab.name) panes=\(panes.joined(separator: ","))\n"
+                    if case .split(let split) = tab.root { out += "      fractions=\(split.fractions.map { String(format: "%.2f", $0) }.joined(separator: ","))\n" }
                 }
             }
         }

@@ -75,6 +75,7 @@ struct AppCommands: Commands {
     @ObservedObject var model: AppModel
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { if let ref = model.selection { model.addTab(to: ref) } }
                 .keyboardShortcut("t")

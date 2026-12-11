@@ -26,5 +26,11 @@
 	<string>14.0</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://herdrplus.com/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>xkBcGmj2a1ohaSIaH/MazV2GFW67UQ7n3iRDGuD+swI=</string>
 </dict>
 </plist>

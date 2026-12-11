@@ -120,7 +120,7 @@ struct SplitView: View {
         GeometryReader { geo in
             let horizontal = split.axis == .horizontal
             let fractions = liveFractions ?? split.fractions
-            let total = (horizontal ? geo.size.width : geo.size.height) - theme.metrics.paneGap * CGFloat(split.children.count - 1)
+            let total = (horizontal ? geo.size.width : geo.size.height) - handle * CGFloat(split.children.count - 1)
             let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 ForEach(Array(split.children.enumerated()), id: \.offset) { index, child in
@@ -137,15 +137,20 @@ struct SplitView: View {
         }
     }
 
-    /// The line between two children. It is drawn thin but has a wider area to grab.
+    /// The line between two children. The strip takes real room in the layout, because a
+    /// terminal is an AppKit view and would take the mouse from anything drawn over it.
     private func divider(index: Int, total: CGFloat, horizontal: Bool) -> some View {
         Rectangle()
-            .fill(SwiftUI.Color(theme.interface.divider))
-            .frame(width: horizontal ? theme.metrics.paneGap : nil, height: horizontal ? nil : theme.metrics.paneGap)
+            .fill(SwiftUI.Color(theme.terminal.background))
+            .frame(width: horizontal ? handle : nil, height: horizontal ? nil : handle)
+            .overlay {
+                Rectangle()
+                    .fill(SwiftUI.Color(theme.interface.divider))
+                    .frame(width: horizontal ? theme.metrics.paneGap : nil, height: horizontal ? nil : theme.metrics.paneGap)
+            }
             .overlay {
                 Rectangle()
                     .fill(SwiftUI.Color.clear)
-                    .frame(width: horizontal ? handle : nil, height: horizontal ? nil : handle)
                     .contentShape(Rectangle())
                     .onHover { inside in
                         if inside { (horizontal ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() } else { NSCursor.pop() }
