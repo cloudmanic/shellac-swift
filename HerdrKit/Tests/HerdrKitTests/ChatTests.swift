@@ -234,4 +234,35 @@ final class ChatTests: XCTestCase {
         let names = ClaudeCommands.parse(String(decoding: data, as: UTF8.self)).map(\.name).sorted()
         XCTAssertEqual(names, ["deploy", "it's", "ship", "tldr", "tools:lint"])
     }
+
+    /// The model, effort, branch and context come from the answers, and a command's output
+    /// changes the model and effort before the next answer.
+    func testAgentStatus() {
+        var reader = ClaudeTranscript()
+        reader.ingest(text: #"""
+        {"type":"assistant","uuid":"a1","gitBranch":"main","effort":"medium","message":{"model":"claude-fable-5-2","usage":{"input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":279000},"content":[{"type":"text","text":"Hi"}]}}
+        """#)
+        XCTAssertEqual(reader.status.modelName, "Fable 5.2")
+        XCTAssertEqual(reader.status.effort, "medium")
+        XCTAssertEqual(reader.status.branch, "main")
+        XCTAssertEqual(reader.status.contextTokens, 280_002)
+        XCTAssertEqual(reader.status.contextPercent, 28)
+        reader.ingest(text: #"""
+        {"type":"user","uuid":"u1","gitBranch":"fix-login","message":{"content":"<local-command-stdout>Set model to `Opus 5.5 (default)` and saved as your default for new sessions</local-command-stdout>"}}
+        {"type":"user","uuid":"u2","message":{"content":[{"type":"text","text":"<local-command-stdout>Set effort level to high (this session only): More</local-command-stdout>"}]}}
+        """#)
+        XCTAssertEqual(reader.status.modelName, "Opus 5.5")
+        XCTAssertEqual(reader.status.effort, "high")
+        XCTAssertEqual(reader.status.branch, "fix-login")
+        reader.ingest(text: #"""
+        {"type":"assistant","uuid":"a2","effort":"high","message":{"model":"claude-opus-5-5-20261101","usage":{"input_tokens":50000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"content":[{"type":"text","text":"Ok"}]}}
+        """#)
+        XCTAssertEqual(reader.status.modelName, "Opus 5.5")
+        XCTAssertEqual(reader.status.contextPercent, 5)
+        var old = AgentStatus()
+        old.model = "claude-sonnet-4-5-20250929"
+        old.contextTokens = 50_000
+        XCTAssertEqual(old.contextPercent, 25)
+        XCTAssertEqual(AgentStatus.name(forModel: "claude-haiku-5-5"), "Haiku 5.5")
+    }
 }

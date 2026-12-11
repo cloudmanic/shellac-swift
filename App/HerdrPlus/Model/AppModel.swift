@@ -856,8 +856,16 @@ final class AppModel: ObservableObject {
             PaneAction(title: "Split Down", symbol: "rectangle.bottomhalf.inset.filled", key: "d", shift: true) { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .vertical) },
             PaneAction(title: "Split Up", symbol: "rectangle.tophalf.inset.filled") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .vertical, before: true) },
         ]
-        if located.tab.root.paneIDs.count > 1 {
+        // The chat view only has something to show for an agent, so it is offered for one.
+        let chat = isChat(machineID: machineID, paneID: paneID)
+        if chat || terminal(machineID: machineID, paneID: paneID).flatMap({ claudeProcess(in: $0) }) != nil {
             actions.append(nil)
+            actions.append(PaneAction(title: chat ? "Show Terminal" : "Show Chat", symbol: chat ? "terminal" : "bubble.left.and.bubble.right", key: "/") { [weak self] in
+                self?.setChat(!chat, machineID: machineID, paneID: paneID)
+            })
+        }
+        if located.tab.root.paneIDs.count > 1 {
+            if !(actions.last.map { $0 == nil } ?? true) { actions.append(nil) }
             actions.append(PaneAction(title: zoomed ? "Show All Panes" : "Zoom", symbol: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", key: "\r", shift: true) { [weak self] in
                 self?.toggleZoom(machineID: machineID, paneID: paneID)
             })

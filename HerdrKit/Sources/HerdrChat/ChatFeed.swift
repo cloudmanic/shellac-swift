@@ -37,6 +37,8 @@ public final class ChatFeed: ObservableObject {
 
     @Published public private(set) var items: [ChatItem] = []
     @Published public private(set) var phase: Phase = .loading
+    /// The agent's model, effort, branch and context.
+    @Published public private(set) var status = AgentStatus()
 
     private let session: MachineSession
     private var reader = ClaudeTranscript()
@@ -85,6 +87,7 @@ public final class ChatFeed: ObservableObject {
     private func reset() {
         reader = ClaudeTranscript()
         items = []
+        status = AgentStatus()
         conversation = nil
         offset = 0
         phase = .loading
@@ -120,6 +123,7 @@ public final class ChatFeed: ObservableObject {
         offset = chunk.size
         reader.ingest(text: chunk.body)
         if reader.items != items { items = reader.items }
+        if reader.status != status { status = reader.status }
         if phase != .ready { phase = .ready }
     }
 

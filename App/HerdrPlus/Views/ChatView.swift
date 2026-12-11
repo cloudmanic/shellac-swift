@@ -307,12 +307,76 @@ struct ChatPaneView: View {
                         .offset(y: -(SlashMenu.height(rows: input.suggestions.count) + 8))
                 }
             }
+            statusLine
         }
         .frame(maxWidth: column)
         .padding(.horizontal, 18)
         .padding(.top, 6)
-        .padding(.bottom, 14)
+        .padding(.bottom, 10)
         .frame(maxWidth: .infinity)
+    }
+
+    /// The line under the message box: the agent's model and effort, which open a menu to
+    /// change them, then the git branch and how full the context is.
+    @ViewBuilder private var statusLine: some View {
+        let status = feed.status
+        if status.modelName != nil || status.branch != nil {
+            HStack(spacing: 14) {
+                if let name = status.modelName {
+                    Menu {
+                        ForEach(["fable", "opus", "sonnet", "haiku", "default"], id: \.self) { choice in
+                            Button(choice.prefix(1).uppercased() + choice.dropFirst()) { run(command: "/model \(choice)") }
+                        }
+                    } label: {
+                        statusLabel(name, symbol: "cpu", menu: true)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Change the model")
+                }
+                if let effort = status.effort {
+                    Menu {
+                        ForEach(AgentStatus.efforts, id: \.self) { level in
+                            Button { run(command: "/effort \(level)") } label: {
+                                if level == effort { Label(level, systemImage: "checkmark") } else { Text(level) }
+                            }
+                        }
+                    } label: {
+                        statusLabel("\(effort) effort", symbol: "gauge.with.dots.needle.50percent", menu: true)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Change the effort")
+                }
+                if let branch = status.branch {
+                    statusLabel(branch, symbol: "arrow.triangle.branch", menu: false)
+                        .help("The git branch the agent works on")
+                }
+                if let percent = status.contextPercent, let tokens = status.contextTokens {
+                    statusLabel("\(percent)% context", symbol: "circle.dotted", menu: false)
+                        .foregroundStyle(SwiftUI.Color(percent >= 80 ? theme.status.blocked : theme.interface.textTertiary))
+                        .help("\(tokens.formatted()) of \(status.contextWindow.formatted()) tokens")
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: theme.metrics.uiFontSize - 2))
+            .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+            .padding(.horizontal, 4)
+        }
+    }
+
+    /// One entry of the status line. An entry that opens a menu gets a small arrow.
+    private func statusLabel(_ text: String, symbol: String, menu: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: theme.metrics.uiFontSize - 3))
+            Text(text).lineLimit(1)
+            if menu { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }
+        }
+        .contentShape(Rectangle())
     }
 
     /// One waiting picture, with a button to take it out again.

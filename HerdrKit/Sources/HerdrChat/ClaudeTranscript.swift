@@ -13,6 +13,8 @@ import HerdrProtocol
 /// records a person would call "the conversation" become entries.
 public struct ClaudeTranscript: TranscriptReader {
     public private(set) var items: [ChatItem] = []
+    /// The agent's model, effort, branch and context, from the newest records.
+    public private(set) var status = AgentStatus()
     /// Where each tool call sits in `items`, so its result can be added when it arrives.
     private var toolIndex: [String: Int] = [:]
     /// Records already read. The app can read the same part of the file twice after a reconnect.
@@ -34,6 +36,27 @@ public struct ClaudeTranscript: TranscriptReader {
         }
     }
 
+    /// Keeps the agent's setup up to date from a record. An answer carries the model, the
+    /// effort and the tokens it read; what a command printed carries a change made since.
+    private mutating func readStatus(_ record: JSONValue, type: String, message: JSONValue) {
+        if let branch = record["gitBranch"]?.stringValue, !branch.isEmpty { status.branch = branch }
+        if type == "assistant" {
+            if let model = message["model"]?.stringValue, model.hasPrefix("claude") {
+                status.model = model
+                status.announcedModel = nil
+            }
+            if let effort = record["effort"]?.stringValue, !effort.isEmpty { status.effort = effort }
+            if let usage = message["usage"] {
+                let read = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].compactMap { usage[$0]?.intValue }
+                if !read.isEmpty { status.contextTokens = read.reduce(0, +) }
+            }
+            return
+        }
+        let texts = message["content"]?.stringValue.map { [$0] }
+            ?? message["content"]?.arrayValue?.compactMap { $0["text"]?.stringValue } ?? []
+        for text in texts where text.contains("<local-command-stdout>") { status.read(commandOutput: text) }
+    }
+
     /// Reads one record. Records from helper agents and records the program wrote for itself
     /// are left out, because the person did not say them and the agent did not say them to the person.
     private mutating func ingest(_ record: JSONValue) {
@@ -41,6 +64,7 @@ public struct ClaudeTranscript: TranscriptReader {
         if record["isSidechain"]?.boolValue == true { return }
         guard let uuid = record["uuid"]?.stringValue, let message = record["message"] else { return }
         guard seen.insert(uuid).inserted else { return }
+        readStatus(record, type: type, message: message)
         let time = record["timestamp"]?.stringValue.flatMap(Self.parseTime)
         let meta = record["isMeta"]?.boolValue == true
 
