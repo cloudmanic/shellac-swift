@@ -103,6 +103,59 @@ struct TerminalSettings: View {
     }
 }
 
+/// Shows if each machine can reach each other machine. One quiet line when all can; one
+/// row for each pair that cannot, with what to do about it.
+struct MachineLinksSection: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let links = model.links.links
+        let broken = links.filter { $0.state != .linked }
+        Section {
+            HStack(spacing: 8) {
+                if links.isEmpty {
+                    Text("Checking…").foregroundStyle(.secondary)
+                } else if broken.isEmpty {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(SwiftUI.Color(theme.status.done))
+                    Text("Every machine can reach every other machine.")
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SwiftUI.Color(theme.status.blocked))
+                    Text("\(links.count - broken.count) of \(links.count) links work.")
+                }
+                Spacer()
+                if model.links.checking { ProgressView().controlSize(.small) }
+                Button("Check Again") { Task { await model.links.sync(machines: model.machines, sessions: model.sessions) } }
+                    .disabled(model.links.checking)
+            }
+            ForEach(broken) { link in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(link.from.name) cannot reach \(link.to.name)").fontWeight(.medium)
+                    Text(.init(explain(link))).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if case .failed(let reason) = link.state, !reason.isEmpty {
+                        Text(reason).font(.system(.caption, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(2).textSelection(.enabled)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Machine to Machine")
+        } footer: {
+            Text("Agents use these links to send work to a terminal on another machine. Herdr Plus tests them and keeps each machine's Herdr Core list up to date. SSH between your machines is yours to set up: each machine needs a key that the others accept. [Tailscale](https://tailscale.com) gives every machine one name that works from all of them.")
+        }
+    }
+
+    /// What is wrong with a link and what the person does about it.
+    private func explain(_ link: LinkManager.Link) -> String {
+        switch link.state {
+        case .linked: return ""
+        case .unknown: return "\(link.from.name) is not connected, so it could not be asked."
+        case .wrongMachine(let host): return "On \(link.from.name), `\(link.address)` leads to another computer (\(host)). Give \(link.to.name) an address that works from \(link.from.name)."
+        case .failed(let reason): return MachineLinks.advice(error: reason, from: link.from.name, to: link.to.name, address: link.address)
+        }
+    }
+}
+
 /// The list of machines: each one's connection and Herdr Core, with add, rename and remove.
 struct MachineSettings: View {
     @EnvironmentObject private var model: AppModel
@@ -117,6 +170,7 @@ struct MachineSettings: View {
             } footer: {
                 Text("Removing a machine only forgets it here. Its terminals keep running.")
             }
+            if model.machines.count > 1 { MachineLinksSection() }
             Section {
                 Button("Add Machine…") { adding = true }
             } footer: {
@@ -125,6 +179,7 @@ struct MachineSettings: View {
         }
         .formStyle(.grouped)
         .task {
+            model.links.schedule(model)
             await model.cores.checkLatest()
             // The notes about Mac folders are checked again while this tab shows, so a note
             // goes away soon after the person gives the access.
@@ -209,6 +264,13 @@ struct MachineSettingsRow: View {
                 NSApp.mainWindow?.makeKeyAndOrderFront(nil)
             }
             Button("Reconnect") { model.session(machine.id)?.forceReconnect() }
+            Button("Address for Other Machines…") {
+                model.sheet = .textPrompt(TextPrompt(
+                    title: "Address for Other Machines",
+                    message: "What the other machines give ssh to reach \(machine.name). A Tailscale name works from every machine.",
+                    placeholder: "name or user@host", initial: LinkManager.peer(for: machine).address) { model.setLinkAddress(machine.id, to: $0) })
+                NSApp.mainWindow?.makeKeyAndOrderFront(nil)
+            }
             if model.session(machine.id)?.phase == .connected {
                 Button("Install Herdr Core Again") { run(updating: true) }
             }

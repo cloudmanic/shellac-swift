@@ -173,4 +173,41 @@ final class FileTests: XCTestCase {
         XCTAssertNil(found[folders[3]])
         XCTAssertNil(found[folders[4]])
     }
+
+    /// The machine links: names, reading a probe, and the plan that adds reachable peers
+    /// and removes only what Herdr Plus added.
+    func testMachineLinks() {
+        XCTAssertEqual(MachineLinks.name(for: "This Mac"), "this-mac")
+        XCTAssertEqual(MachineLinks.name(for: " Stowe (old) "), "stowe-old")
+        XCTAssertEqual(MachineLinks.name(for: "!!"), "machine")
+        let output = [
+            "HPSELF\trager.localdomain",
+            "HPOWN\tstowe gone moved ",
+            "HPLIST\t{\"machines\":[{\"name\":\"gladly\",\"target\":\"gladly\"},{\"name\":\"stowe\",\"target\":\"stowe\"},{\"name\":\"gone\",\"target\":\"gone\"},{\"name\":\"moved\",\"target\":\"old\"},{\"name\":\"hand\",\"target\":\"byhand\"}]}",
+            "HPTRY\tstowe\t0\tstowe.localdomain",
+            "HPTRY\tautumn\t255\tPermission denied (publickey).",
+        ].joined(separator: "\n")
+        let probe = MachineLinks.parseProbe(output)
+        XCTAssertEqual(probe.host, "rager.localdomain")
+        XCTAssertEqual(probe.owned, ["stowe", "gone", "moved"])
+        XCTAssertEqual(probe.known["moved"], "old")
+        XCTAssertEqual(probe.live, [])
+        var busy = probe
+        busy.live = ["stowe", "moved"]
+        XCTAssertEqual(MachineLinks.untested(probe: busy, peers: [LinkPeer(name: "stowe", address: "stowe"), LinkPeer(name: "moved", address: "new"), LinkPeer(name: "autumn", address: "autumn")]).map(\.name), ["moved", "autumn"])
+        XCTAssertEqual(probe.tries["autumn"], .init(code: 255, text: "Permission denied (publickey)."))
+        let peers = [LinkPeer(name: "stowe", address: "stowe"), LinkPeer(name: "autumn", address: "autumn"), LinkPeer(name: "moved", address: "new"),
+                     LinkPeer(name: "other", address: "byhand"), LinkPeer(name: "fresh", address: "fresh", session: "s 1")]
+        let plan = MachineLinks.plan(probe: probe, peers: peers, reachable: ["stowe", "moved", "other", "fresh"])
+        XCTAssertEqual(plan.remove, ["gone", "moved"])
+        XCTAssertEqual(plan.add.map(\.name), ["moved", "fresh"])
+        let script = MachineLinks.applyScript(remove: plan.remove, add: plan.add, session: "test")
+        XCTAssertTrue(script.contains("r 'gone'"))
+        XCTAssertTrue(script.contains("a 'fresh' 'fresh' --session 's 1'"))
+        XCTAssertTrue(script.contains("HC_SESSION='test'"))
+        XCTAssertTrue(script.contains("$d/test\""))
+        XCTAssertTrue(MachineLinks.probeScript(peers: peers, session: nil).contains("$d/default\""))
+        XCTAssertEqual(MachineLinks.parseApply("HPADD\tmoved\t0\tok\nHPADD\tfresh\t1\ttoo old"), ["fresh": "too old"])
+        XCTAssertTrue(MachineLinks.advice(error: "Host key verification failed.", from: "Stowe", to: "Autumn", address: "autumn").contains("ssh autumn"))
+    }
 }

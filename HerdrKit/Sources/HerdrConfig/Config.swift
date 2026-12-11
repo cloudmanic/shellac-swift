@@ -51,6 +51,9 @@ public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
     public var sshHost: String?
     /// The Core session to use there; nil for its default.
     public var session: String?
+    /// What the other machines give `ssh` to reach this one, when it is not `sshHost`.
+    /// An alias in this Mac's SSH settings often means nothing on another machine.
+    public var linkAddress: String?
 
     /// Describes a machine.
     public init(id: String = UUID().uuidString.lowercased(), name: String, sshHost: String?, session: String? = nil) {

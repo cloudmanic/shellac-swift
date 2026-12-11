@@ -143,6 +143,23 @@ final class DebugBridge {
         case "picture":
             // Shows a picture file large, the way a click on a pasted picture does.
             if let image = NSImage(contentsOfFile: arg) { model.preview(image, name: (arg as NSString).lastPathComponent) }
+        case "machine-remove": model.removeMachine(arg)
+        case "snapshot-links":
+            // Draws the machine-to-machine section by itself, because it is below the
+            // fold of the Settings window.
+            let form = Form { MachineLinksSection() }.formStyle(.grouped).frame(width: 520, height: 640)
+            let host = NSHostingView(rootView: form.environmentObject(model).environment(\.theme, model.theme))
+            host.frame = NSRect(x: 0, y: 0, width: 520, height: 640)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            }
+        case "links-sync": Task { await model.links.sync(machines: model.machines, sessions: model.sessions) }
+        case "links-dump":
+            // Writes how each machine stands toward each other machine.
+            let lines = model.links.links.map { "\($0.from.name) -> \($0.to.name) [\($0.address)] \($0.state)" }
+            try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "git-refresh": Task { await model.refreshGit() }
         case "git-dump":
             // Writes what the app knows about each space's git state.

@@ -125,6 +125,7 @@ final class AppModel: ObservableObject {
     /// The conversation reader of each pane that has shown the chat view.
     /// Installs and updates Herdr Core on the machines.
     let cores = CoreManager()
+    let links = LinkManager()
     /// The machine the next New Space sheet starts on, when the person chose one first.
     var newSpaceMachine: String?
     /// The tab the Settings window shows.
@@ -212,6 +213,11 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.syncTerminalControllers(machineID: machine.id) }
             .store(in: &bag)
         cores.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        links.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        // A machine that connects may now reach others, or be reached, so the links are checked.
+        session.$phase.removeDuplicates().filter { $0 == .connected }
+            .sink { [weak self] _ in Task { @MainActor in if let self { self.links.schedule(self) } } }
+            .store(in: &bag)
         // A machine is asked what it is each time it connects, until it has answered once.
         session.$phase.removeDuplicates().filter { $0 == .connected }
             .sink { [weak self, weak session] _ in
@@ -1070,9 +1076,23 @@ final class AppModel: ObservableObject {
         config.save(machines)
     }
 
+    /// Sets what the other machines give `ssh` to reach a machine. Empty text goes back to
+    /// the address this Mac uses.
+    func setLinkAddress(_ id: String, to address: String) {
+        guard let i = machines.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = address.trimmingCharacters(in: .whitespaces)
+        machines[i].linkAddress = trimmed.isEmpty ? nil : trimmed
+        config.save(machines)
+        links.schedule(self)
+    }
+
     /// Forgets a machine. Its terminals keep running there.
     func removeMachine(_ id: String) {
-        sessions[id]?.stop()
+        // The machine's own list is cleaned before its connection ends; the other
+        // machines drop it at the next check.
+        if let machine = machines.first(where: { $0.id == id }), let session = sessions[id] {
+            Task { await links.unlink(machine, session: session); session.stop(); links.schedule(self) }
+        }
         sessions.removeValue(forKey: id)
         stores.removeValue(forKey: id)
         cancellables.removeValue(forKey: id)
