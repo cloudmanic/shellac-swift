@@ -15,13 +15,7 @@ let package = Package(
     name: "HerdrKit",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
-        .library(
-            name: "HerdrKit",
-            targets: [
-                "HerdrProtocol", "HerdrTransport", "HerdrSession", "HerdrLayout",
-                "HerdrWorktrees", "HerdrTheme", "HerdrConfig",
-            ]
-        )
+        .library(name: "HerdrKit", targets: ["HerdrKit"])
     ],
     targets: [
         .target(name: "HerdrProtocol"),
@@ -31,6 +25,13 @@ let package = Package(
         .target(name: "HerdrWorktrees", dependencies: ["HerdrProtocol", "HerdrSession"]),
         .target(name: "HerdrTheme"),
         .target(name: "HerdrConfig"),
+        .target(
+            name: "HerdrKit",
+            dependencies: [
+                "HerdrProtocol", "HerdrTransport", "HerdrSession", "HerdrLayout",
+                "HerdrWorktrees", "HerdrTheme", "HerdrConfig",
+            ]
+        ),
         .testTarget(
             name: "HerdrKitTests",
             dependencies: [

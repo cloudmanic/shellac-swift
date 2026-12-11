@@ -1,0 +1,257 @@
+//
+// Sheets.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import HerdrKit
+import SwiftUI
+
+/// The common frame of a sheet: a title, the form, and Cancel / confirm buttons.
+struct SheetFrame<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    var subtitle: String?
+    let confirm: String
+    var canConfirm = true
+    var working = false
+    var error: String?
+    let onConfirm: () -> Void
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.title3.weight(.semibold))
+                if let subtitle {
+                    Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            content
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if working { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(confirm, action: onConfirm)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canConfirm || working)
+            }
+        }
+        .padding(22)
+        .frame(width: 440)
+    }
+}
+
+/// Asks for one line of text.
+struct TextPromptSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let prompt: TextPrompt
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        SheetFrame(title: prompt.title, subtitle: prompt.message.isEmpty ? nil : prompt.message, confirm: prompt.confirm, canConfirm: !trimmed.isEmpty) {
+            prompt.action(trimmed)
+            dismiss()
+        } content: {
+            TextField(prompt.placeholder, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+        }
+        .onAppear {
+            text = prompt.initial
+            focused = true
+        }
+    }
+}
+
+/// Creates a space: a name, a project, a machine and a folder on that machine.
+struct NewSpaceSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let project: String?
+    @State private var name = ""
+    @State private var projectName = ""
+    @State private var machineID = ""
+    @State private var folder = "~"
+    @State private var working = false
+    @State private var error: String?
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        let ready = !name.trimmingCharacters(in: .whitespaces).isEmpty && !folder.isEmpty && model.session(machineID)?.phase == .connected
+        SheetFrame(
+            title: "New Space",
+            subtitle: "A space holds the tabs and terminals for one piece of work, usually one repository.",
+            confirm: "Create", canConfirm: ready, working: working, error: error, onConfirm: create
+        ) {
+            Form {
+                TextField("Name", text: $name, prompt: Text("Web App")).focused($nameFocused)
+                HStack {
+                    TextField("Project", text: $projectName, prompt: Text("Optional"))
+                    if !model.projectNames.isEmpty {
+                        Menu {
+                            ForEach(model.projectNames, id: \.self) { p in Button(p) { projectName = p } }
+                        } label: { Image(systemName: "chevron.down") }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
+                }
+                Picker("Machine", selection: $machineID) {
+                    ForEach(model.machines) { machine in
+                        Text(model.session(machine.id)?.phase == .connected ? machine.name : "\(machine.name) (not connected)").tag(machine.id)
+                    }
+                }
+                TextField("Folder", text: $folder, prompt: Text("~/code/my-app"))
+                    .font(.system(.body, design: .monospaced))
+            }
+            .formStyle(.columns)
+        }
+        .onAppear {
+            projectName = project ?? ""
+            machineID = model.selection?.machineID ?? model.machines.first?.id ?? ""
+            nameFocused = true
+        }
+    }
+
+    /// Checks the folder exists on the machine, then creates the space there.
+    private func create() {
+        guard let session = model.session(machineID) else { return }
+        working = true
+        error = nil
+        let wanted = folder.trimmingCharacters(in: .whitespaces)
+        Task {
+            defer { working = false }
+            do {
+                // The machine resolves `~` and symlinks, so the saved folder is the real path there.
+                let script = #"p="$1"; case "$p" in "~") p="$HOME";; "~/"*) p="$HOME/${p#\~/}";; esac; cd -- "$p" && pwd"#
+                let result = try await session.exec(argv: ["sh", "-c", script, "sh", wanted])
+                let resolved = result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard result.succeeded, resolved.hasPrefix("/") else {
+                    error = "The folder “\(wanted)” does not exist on \(model.machine(machineID)?.name ?? "that machine")."
+                    return
+                }
+                model.createSpace(
+                    machineID: machineID,
+                    name: name.trimmingCharacters(in: .whitespaces),
+                    project: projectName.trimmingCharacters(in: .whitespaces),
+                    cwd: resolved
+                )
+                dismiss()
+            } catch {
+                self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            }
+        }
+    }
+}
+
+/// Adds a machine reached over SSH.
+struct AddMachineSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var host = ""
+    @FocusState private var hostFocused: Bool
+
+    var body: some View {
+        let trimmedHost = host.trimmingCharacters(in: .whitespaces)
+        let valid = !trimmedHost.isEmpty && !trimmedHost.hasPrefix("-") && !trimmedHost.contains(" ")
+        SheetFrame(
+            title: "Add Machine",
+            subtitle: "Herdr Plus connects with your Mac's own SSH, so anything that works in “ssh” works here: host aliases, keys, agents and jump hosts. Herdr Core must be installed on the machine.",
+            confirm: "Add", canConfirm: valid
+        ) {
+            let shown = name.trimmingCharacters(in: .whitespaces)
+            model.addMachine(name: shown.isEmpty ? trimmedHost : shown, sshHost: trimmedHost)
+            dismiss()
+        } content: {
+            Form {
+                TextField("SSH Host", text: $host, prompt: Text("user@host or an alias from ~/.ssh/config"))
+                    .font(.system(.body, design: .monospaced))
+                    .focused($hostFocused)
+                TextField("Name", text: $name, prompt: Text(trimmedHost.isEmpty ? "Optional" : trimmedHost))
+            }
+            .formStyle(.columns)
+        }
+        .onAppear { hostFocused = true }
+    }
+}
+
+/// Creates a git worktree as a child of a space.
+struct NewWorktreeSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let parent: SpaceRef
+    @State private var branch = ""
+    @State private var base = ""
+    @State private var branches: [String] = []
+    @State private var notARepo = false
+    @State private var working = false
+    @State private var error: String?
+    @FocusState private var branchFocused: Bool
+
+    var body: some View {
+        let trimmed = branch.trimmingCharacters(in: .whitespaces)
+        let exists = branches.contains(trimmed)
+        SheetFrame(
+            title: "New Worktree",
+            subtitle: notARepo
+                ? "This space's folder is not inside a git repository."
+                : "A worktree is a second checkout of the same repository on its own branch. It is created in ~/.herdr-plus/worktrees on the machine.",
+            confirm: "Create", canConfirm: WorktreeService.isValidBranch(trimmed) && !notARepo, working: working, error: error, onConfirm: create
+        ) {
+            Form {
+                TextField("Branch", text: $branch, prompt: Text("feature/my-change")).focused($branchFocused)
+                    .font(.system(.body, design: .monospaced))
+                if exists {
+                    LabeledContent("") { Text("This branch exists and will be checked out.").font(.callout).foregroundStyle(.secondary) }
+                } else {
+                    Picker("Start From", selection: $base) {
+                        Text("Current commit").tag("")
+                        ForEach(branches, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
+            .formStyle(.columns)
+            .disabled(notARepo)
+        }
+        .onAppear { branchFocused = true }
+        .task { await loadBranches() }
+    }
+
+    /// Reads the repository's branches for the picker, and notices when there is no repository.
+    private func loadBranches() async {
+        guard let session = model.session(parent.machineID), let space = model.space(parent) else { return }
+        let service = WorktreeService(session: session)
+        guard let root = await service.repoRoot(for: space.cwd) else {
+            notARepo = true
+            return
+        }
+        branches = (try? await service.branches(repoRoot: root)) ?? []
+    }
+
+    /// Creates the worktree and its space.
+    private func create() {
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do {
+                try await model.createWorktree(parent: parent, branch: branch.trimmingCharacters(in: .whitespaces), base: base.isEmpty ? nil : base)
+                dismiss()
+            } catch {
+                self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            }
+        }
+    }
+}

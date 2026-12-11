@@ -13,9 +13,16 @@ import Foundation
 public struct HerdrPaths: Sendable {
     public let root: URL
 
-    /// Uses `~/.herdr-plus`, or another root for tests.
+    /// Uses `~/.herdr-plus`. A different root can be passed in, or set with the
+    /// `HERDR_PLUS_HOME` environment variable, so tests and development never touch real settings.
     public init(root: URL? = nil) {
-        self.root = root ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".herdr-plus")
+        if let root {
+            self.root = root
+        } else if let override = ProcessInfo.processInfo.environment["HERDR_PLUS_HOME"], !override.isEmpty {
+            self.root = URL(fileURLWithPath: (override as NSString).expandingTildeInPath)
+        } else {
+            self.root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".herdr-plus")
+        }
     }
 
     /// Settings a person may want in Git: no secrets, nothing device-specific.
@@ -59,7 +66,7 @@ public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
 
 /// The person's preferences. Unknown or missing keys fall back to defaults so a settings
 /// file from an older or newer version still loads.
-public struct Settings: Codable, Equatable, Sendable {
+public struct AppSettings: Codable, Equatable, Sendable {
     public var themeMode: String = "system"
     public var terminalFontName: String = "SF Mono"
     public var terminalFontSize: Double = 13
@@ -75,7 +82,7 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Decodes whatever keys are present and keeps defaults for the rest.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = Settings()
+        let d = AppSettings()
         themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? d.themeMode
         terminalFontName = try c.decodeIfPresent(String.self, forKey: .terminalFontName) ?? d.terminalFontName
         terminalFontSize = try c.decodeIfPresent(Double.self, forKey: .terminalFontSize) ?? d.terminalFontSize
@@ -151,9 +158,9 @@ public struct ConfigStore: Sendable {
     }
 
     /// The saved settings, or defaults.
-    public func loadSettings() -> Settings { read(Settings.self, from: settingsURL) ?? Settings() }
+    public func loadSettings() -> AppSettings { read(AppSettings.self, from: settingsURL) ?? AppSettings() }
     /// Saves settings.
-    public func save(_ settings: Settings) { write(settings, to: settingsURL) }
+    public func save(_ settings: AppSettings) { write(settings, to: settingsURL) }
 
     /// The saved machines. On first run this is just this Mac.
     public func loadMachines() -> [MachineConfig] {

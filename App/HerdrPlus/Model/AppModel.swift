@@ -1,0 +1,755 @@
+//
+// AppModel.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import AppKit
+import Combine
+import HerdrKit
+import Network
+import SwiftUI
+
+/// A sheet the main window can show.
+enum ActiveSheet: Identifiable, Equatable {
+    case newSpace(project: String?)
+    case addMachine
+    case newWorktree(parent: SpaceRef)
+    case textPrompt(TextPrompt)
+
+    var id: String {
+        switch self {
+        case .newSpace: return "newSpace"
+        case .addMachine: return "addMachine"
+        case .newWorktree(let p): return "wt-\(p.spaceID)"
+        case .textPrompt(let p): return "prompt-\(p.id)"
+        }
+    }
+}
+
+/// A one-field question, such as "rename this tab".
+struct TextPrompt: Identifiable, Equatable {
+    let id = UUID()
+    var title: String
+    var message: String = ""
+    var placeholder: String = ""
+    var initial: String = ""
+    var confirm: String = "Save"
+    var action: (String) -> Void
+
+    /// Two prompts are the same prompt only when they are the same instance.
+    static func == (a: TextPrompt, b: TextPrompt) -> Bool { a.id == b.id }
+}
+
+/// A yes/no question shown before something that cannot be undone.
+struct ConfirmPrompt: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String
+    var confirm: String
+    var destructive = true
+    var action: () -> Void
+}
+
+/// The whole app's state: machines, their connections and layouts, what is selected, and
+/// every action the person can take. Views read from here and call into here.
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    let config: ConfigStore
+    @Published var settings: AppSettings { didSet { config.save(settings); applyTheme() } }
+    @Published private(set) var machines: [MachineConfig]
+    @Published var state: LocalState { didSet { scheduleStateSave() } }
+    @Published private(set) var theme: Theme = .dark
+    @Published var sheet: ActiveSheet?
+    @Published var confirm: ConfirmPrompt?
+    @Published var paletteVisible = false
+    @Published var inboxVisible = false
+    @Published var errorMessage: String?
+
+    private(set) var sessions: [String: MachineSession] = [:]
+    private(set) var stores: [String: LayoutStore] = [:]
+    private var terminalControllers: [String: TerminalController] = [:]
+    private var cancellables: [String: Set<AnyCancellable>] = [:]
+    private var globalCancellables = Set<AnyCancellable>()
+    private var stateSave: DispatchWorkItem?
+    private let pathMonitor = NWPathMonitor()
+    private var lastPathSignature = ""
+    let notifier = Notifier()
+
+    /// Loads saved configuration. Connections start in `start()`, once the app is running.
+    init(config: ConfigStore = ConfigStore()) {
+        self.config = config
+        self.settings = config.loadSettings()
+        self.machines = config.loadMachines()
+        self.state = config.loadState()
+        applyTheme()
+    }
+
+    // MARK: - Lifecycle
+
+    /// Connects every machine and starts listening for wake, network and appearance changes.
+    func start() {
+        for machine in machines { connect(machine) }
+
+        // After sleep every line is dead but may not have noticed, so all are redialed at once.
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .sink { [weak self] _ in Task { @MainActor in self?.sessions.values.forEach { $0.forceReconnect() } } }
+            .store(in: &globalCancellables)
+
+        DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))
+            .sink { [weak self] _ in Task { @MainActor in self?.applyTheme() } }
+            .store(in: &globalCancellables)
+
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let signature = "\(path.status)-\(path.availableInterfaces.map(\.name).joined(separator: ","))"
+            Task { @MainActor in self?.networkChanged(signature: signature, usable: path.status == .satisfied) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "herdrplus.network"))
+
+        notifier.onOpen = { [weak self] machineID, address in self?.reveal(machineID: machineID, address: address) }
+        notifier.requestPermission()
+    }
+
+    /// Reacts to a network change: waiting machines retry now, connected ones are checked.
+    private func networkChanged(signature: String, usable: Bool) {
+        guard signature != lastPathSignature else { return }
+        lastPathSignature = signature
+        guard usable else { return }
+        for session in sessions.values {
+            if session.phase == .connected { session.probe() } else { session.reconnectNow() }
+        }
+    }
+
+    /// Creates the session and layout store for a machine and starts connecting.
+    private func connect(_ machine: MachineConfig) {
+        let target: MachineTarget = machine.sshHost.map { .ssh(host: $0) } ?? .local
+        let sessionName = machine.session
+        let session = MachineSession(id: machine.id) {
+            try TransportFactory.make(target: target, session: sessionName)
+        }
+        let store = LayoutStore(session: session)
+        sessions[machine.id] = session
+        stores[machine.id] = store
+
+        var bag = Set<AnyCancellable>()
+        // Views observe only this model, so changes inside sessions and stores are forwarded.
+        session.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        session.$terminals.combineLatest(session.$epoch, store.$document)
+            .debounce(for: .milliseconds(30), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncTerminalControllers(machineID: machine.id) }
+            .store(in: &bag)
+        session.notices.sink { [weak self] notice in
+            Task { @MainActor in self?.handle(notice, machineID: machine.id) }
+        }.store(in: &bag)
+        cancellables[machine.id] = bag
+        session.start()
+    }
+
+    /// Reacts to things a machine reports: status changes become notifications, and a shell
+    /// the person exited closes its pane, as any terminal app would.
+    private func handle(_ notice: SessionNotice, machineID: String) {
+        switch notice {
+        case .statusChanged(let terminal, _, let to):
+            notifier.statusChanged(model: self, machineID: machineID, terminal: terminal, state: to)
+        case .terminalFinished(let terminal, let reason):
+            guard reason == "exited", let paneID = terminal.labels?[LayoutLabels.pane] else { return }
+            closePane(machineID: machineID, paneID: paneID, killTerminal: false)
+        default:
+            break
+        }
+    }
+
+    // MARK: - Theme
+
+    /// Picks the theme for the current setting and system appearance.
+    func applyTheme() {
+        let mode = ThemeMode(rawValue: settings.themeMode) ?? .system
+        let systemDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        let next = mode.resolve(systemIsDark: systemDark)
+        if next != theme { theme = next }
+        NSApp?.appearance = NSAppearance(named: next.isDark ? .darkAqua : .aqua)
+        terminalControllers.values.forEach { $0.applyAppearance() }
+    }
+
+    // MARK: - Lookups
+
+    /// The session for a machine.
+    func session(_ machineID: String) -> MachineSession? { sessions[machineID] }
+    /// The layout store for a machine.
+    func store(_ machineID: String) -> LayoutStore? { stores[machineID] }
+    /// The saved description of a machine.
+    func machine(_ machineID: String) -> MachineConfig? { machines.first { $0.id == machineID } }
+
+    /// The sidebar's tree: projects, their spaces from every machine, and nested worktrees.
+    var projects: [ProjectEntry] {
+        ProjectTree.build(
+            machines: machines.map { ($0.id, $0.name, stores[$0.id]?.document.spaces ?? []) },
+            order: state.projectOrder,
+            extraProjects: state.emptyProjects
+        )
+    }
+
+    /// Every project name, for pickers.
+    var projectNames: [String] { projects.map(\.name).filter { $0 != ProjectTree.unnamedProject } }
+
+    /// The selected space, if it still exists.
+    var selection: SpaceRef? {
+        guard let m = state.selectedMachineID, let s = state.selectedSpaceID,
+              stores[m]?.document.space(s) != nil else { return nil }
+        return SpaceRef(machineID: m, spaceID: s)
+    }
+
+    /// The space a reference points to.
+    func space(_ ref: SpaceRef) -> Space? { stores[ref.machineID]?.document.space(ref.spaceID) }
+
+    /// The tab in front for a space: the remembered one, else the first.
+    func selectedTab(in ref: SpaceRef) -> LayoutTab? {
+        guard let space = space(ref) else { return nil }
+        let remembered = state.selectedTabs["\(ref.machineID)/\(ref.spaceID)"]
+        return space.tabs.first { $0.id == remembered } ?? space.tabs.first
+    }
+
+    /// The pane with keyboard focus in a tab: the remembered one, else the first.
+    func focusedPane(in tab: LayoutTab) -> String? {
+        let ids = tab.root.paneIDs
+        if let remembered = state.focusedPanes[tab.id], ids.contains(remembered) { return remembered }
+        return ids.first
+    }
+
+    /// The live terminal shown in a pane.
+    func terminal(machineID: String, paneID: String) -> CoreTerminal? {
+        stores[machineID]?.terminal(forPane: paneID)
+    }
+
+    /// The most urgent agent state among a set of panes, for a tab or space badge.
+    func aggregateState(machineID: String, paneIDs: [String]) -> AgentState? {
+        paneIDs.compactMap { terminal(machineID: machineID, paneID: $0)?.agentState }
+            .filter { $0 != .other }
+            .min { $0.urgency < $1.urgency }
+    }
+
+    // MARK: - Selection
+
+    /// Brings a space to the front.
+    func select(_ ref: SpaceRef) {
+        state.selectedMachineID = ref.machineID
+        state.selectedSpaceID = ref.spaceID
+        focusCurrentTerminal()
+    }
+
+    /// Brings a tab to the front.
+    func selectTab(_ tabID: String, in ref: SpaceRef) {
+        state.selectedTabs["\(ref.machineID)/\(ref.spaceID)"] = tabID
+        focusCurrentTerminal()
+    }
+
+    /// Records which pane has focus, and marks its agent's latest turn as seen.
+    func paneFocused(machineID: String, paneID: String) {
+        guard let located = stores[machineID]?.document.location(ofPane: paneID) else { return }
+        if state.focusedPanes[located.tab.id] != paneID { state.focusedPanes[located.tab.id] = paneID }
+        markSeen(machineID: machineID, paneID: paneID)
+    }
+
+    /// Gives keyboard focus to the focused pane of the front tab.
+    func focusCurrentTerminal() {
+        DispatchQueue.main.async { [self] in
+            guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+            controller(machineID: ref.machineID, paneID: pane).focus()
+            markSeen(machineID: ref.machineID, paneID: pane)
+        }
+    }
+
+    /// Moves focus to the next or previous pane in the front tab.
+    func focusAdjacentPane(forward: Bool) {
+        guard let ref = selection, let tab = selectedTab(in: ref), let current = focusedPane(in: tab) else { return }
+        let ids = tab.root.paneIDs
+        guard ids.count > 1, let i = ids.firstIndex(of: current) else { return }
+        let next = ids[(i + (forward ? 1 : ids.count - 1)) % ids.count]
+        state.focusedPanes[tab.id] = next
+        focusCurrentTerminal()
+    }
+
+    /// Moves to the next or previous tab of the front space.
+    func selectAdjacentTab(forward: Bool) {
+        guard let ref = selection, let space = space(ref), let current = selectedTab(in: ref),
+              let i = space.tabs.firstIndex(where: { $0.id == current.id }), space.tabs.count > 1 else { return }
+        selectTab(space.tabs[(i + (forward ? 1 : space.tabs.count - 1)) % space.tabs.count].id, in: ref)
+    }
+
+    /// Selects a tab of the front space by its position, for ⌘1…⌘9.
+    func selectTab(index: Int) {
+        guard let ref = selection, let space = space(ref), space.tabs.indices.contains(index) else { return }
+        selectTab(space.tabs[index].id, in: ref)
+    }
+
+    /// Jumps to wherever a terminal is shown. Used by notifications and the inbox.
+    func reveal(machineID: String, address: String) {
+        guard let terminal = sessions[machineID]?.terminals[address],
+              let paneID = terminal.labels?[LayoutLabels.pane],
+              let located = stores[machineID]?.document.location(ofPane: paneID) else { return }
+        state.selectedMachineID = machineID
+        state.selectedSpaceID = located.space.id
+        state.selectedTabs["\(machineID)/\(located.space.id)"] = located.tab.id
+        state.focusedPanes[located.tab.id] = paneID
+        inboxVisible = false
+        NSApp.activate(ignoringOtherApps: true)
+        focusCurrentTerminal()
+    }
+
+    // MARK: - Seen tracking
+
+    /// The key that identifies a terminal across machines in saved state.
+    private func seenKey(_ machineID: String, _ address: String) -> String { "\(machineID)/\(address)" }
+
+    /// Remembers that the person has looked at a pane's terminal at its current turn.
+    func markSeen(machineID: String, paneID: String) {
+        guard let t = terminal(machineID: machineID, paneID: paneID), let turn = t.turn else { return }
+        let key = seenKey(machineID, t.address)
+        if state.seenTurns[key] != turn { state.seenTurns[key] = turn }
+    }
+
+    /// True when an agent has finished a turn the person has not looked at yet.
+    func isUnseen(machineID: String, terminal: CoreTerminal) -> Bool {
+        guard let turn = terminal.turn, turn > 0 else { return false }
+        return (state.seenTurns[seenKey(machineID, terminal.address)] ?? 0) < turn
+    }
+
+    /// True when the terminal is on screen in the front window right now.
+    func isVisible(machineID: String, terminal: CoreTerminal) -> Bool {
+        guard NSApp.isActive, let ref = selection, ref.machineID == machineID,
+              let tab = selectedTab(in: ref), let paneID = terminal.labels?[LayoutLabels.pane] else { return false }
+        return tab.root.contains(pane: paneID)
+    }
+
+    // MARK: - Terminal controllers
+
+    /// The controller that owns a pane's terminal view. Controllers are kept while their pane
+    /// exists, so switching tabs or spaces keeps scrollback and does not re-attach.
+    func controller(machineID: String, paneID: String) -> TerminalController {
+        let key = "\(machineID)/\(paneID)"
+        if let existing = terminalControllers[key] { return existing }
+        let made = TerminalController(model: self, machineID: machineID, paneID: paneID)
+        terminalControllers[key] = made
+        return made
+    }
+
+    /// Re-checks every controller of a machine after its terminals, connection or layout
+    /// changed, and drops controllers whose pane is gone.
+    private func syncTerminalControllers(machineID: String) {
+        let panes = stores[machineID]?.document.allPaneIDs ?? []
+        let loaded = stores[machineID]?.loaded ?? false
+        for (key, controller) in terminalControllers where controller.machineID == machineID {
+            if loaded, !panes.contains(controller.paneID) {
+                controller.shutdown()
+                terminalControllers.removeValue(forKey: key)
+            } else {
+                controller.sync()
+            }
+        }
+    }
+
+    // MARK: - Terminals
+
+    /// Starts a shell for a pane, in the space's folder, labelled so it shows in that pane.
+    func startTerminal(machineID: String, spaceID: String, tabID: String, paneID: String, cwd: String?) {
+        guard let session = sessions[machineID] else { return }
+        let size = controller(machineID: machineID, paneID: paneID).gridSize
+        Task {
+            do {
+                _ = try await session.runTerminal(
+                    cwd: cwd,
+                    labels: LayoutStore.labels(space: spaceID, tab: tabID, pane: paneID),
+                    cols: size.cols, rows: size.rows
+                )
+            } catch {
+                self.report(error)
+            }
+        }
+    }
+
+    /// Starts a shell in a pane that has none, using the space's folder.
+    func startTerminal(machineID: String, paneID: String) {
+        guard let located = stores[machineID]?.document.location(ofPane: paneID) else { return }
+        startTerminal(machineID: machineID, spaceID: located.space.id, tabID: located.tab.id, paneID: paneID, cwd: located.space.cwd)
+    }
+
+    /// Ends the terminals shown in the given panes.
+    private func killTerminals(machineID: String, paneIDs: [String]) {
+        guard let session = sessions[machineID] else { return }
+        let addresses = paneIDs.compactMap { terminal(machineID: machineID, paneID: $0)?.address }
+        Task { for address in addresses { try? await session.killTerminal(address) } }
+    }
+
+    // MARK: - Spaces
+
+    /// Creates a space with one tab and one terminal, and brings it to the front.
+    func createSpace(machineID: String, name: String, project: String, cwd: String, parentID: String? = nil, worktree: WorktreeInfo? = nil) {
+        guard let store = stores[machineID] else { return }
+        let space = Space(name: name, project: project, cwd: cwd, parentID: parentID, worktree: worktree)
+        store.mutate { $0.spaces.append(space) }
+        state.emptyProjects.removeAll { $0 == project }
+        select(SpaceRef(machineID: machineID, spaceID: space.id))
+        let tab = space.tabs[0]
+        startTerminal(machineID: machineID, spaceID: space.id, tabID: tab.id, paneID: tab.root.paneIDs[0], cwd: cwd)
+    }
+
+    /// Renames a space.
+    func renameSpace(_ ref: SpaceRef, to name: String) {
+        stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.name = name } }
+    }
+
+    /// Moves a space to another project.
+    func moveSpace(_ ref: SpaceRef, toProject project: String) {
+        stores[ref.machineID]?.mutate { doc in
+            doc.updateSpace(ref.spaceID) { $0.project = project }
+            // Worktrees stay with the space they belong to.
+            for i in doc.spaces.indices where doc.spaces[i].parentID == ref.spaceID { doc.spaces[i].project = project }
+        }
+        state.emptyProjects.removeAll { $0 == project }
+    }
+
+    /// Removes a space and ends its terminals. Files on the machine are not touched.
+    func deleteSpace(_ ref: SpaceRef) {
+        guard let space = space(ref) else { return }
+        killTerminals(machineID: ref.machineID, paneIDs: space.paneIDs)
+        stores[ref.machineID]?.mutate { $0.spaces.removeAll { $0.id == ref.spaceID } }
+        if selection == nil, let first = projects.flatMap(\.spaces).first { select(first.ref) }
+    }
+
+    /// Asks before removing a space, because its terminals are ended.
+    func confirmDeleteSpace(_ ref: SpaceRef) {
+        guard let space = space(ref) else { return }
+        if space.worktree != nil { return confirmRemoveWorktree(ref) }
+        confirm = ConfirmPrompt(
+            title: "Remove “\(space.name)”?",
+            message: "Its terminals will be closed. Files on the machine are not changed.",
+            confirm: "Remove"
+        ) { [weak self] in self?.deleteSpace(ref) }
+    }
+
+    // MARK: - Projects
+
+    /// Adds a project that has no spaces yet.
+    func createProject(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !projectNames.contains(name) else { return }
+        state.emptyProjects.append(name)
+        state.projectOrder.append(name)
+    }
+
+    /// Renames a project on every machine that has spaces in it.
+    func renameProject(_ old: String, to new: String) {
+        let new = new.trimmingCharacters(in: .whitespaces)
+        guard !new.isEmpty, new != old else { return }
+        for store in stores.values where store.document.spaces.contains(where: { $0.project == old }) {
+            store.mutate { doc in
+                for i in doc.spaces.indices where doc.spaces[i].project == old { doc.spaces[i].project = new }
+            }
+        }
+        state.projectOrder = state.projectOrder.map { $0 == old ? new : $0 }
+        state.emptyProjects = state.emptyProjects.map { $0 == old ? new : $0 }
+        state.collapsedProjects = state.collapsedProjects.map { $0 == old ? new : $0 }
+    }
+
+    /// Removes a project that has no spaces.
+    func deleteEmptyProject(_ name: String) {
+        state.emptyProjects.removeAll { $0 == name }
+        state.projectOrder.removeAll { $0 == name }
+    }
+
+    /// Shows or hides a project's spaces in the sidebar.
+    func toggleCollapsed(_ project: String) {
+        if state.collapsedProjects.contains(project) {
+            state.collapsedProjects.removeAll { $0 == project }
+        } else {
+            state.collapsedProjects.append(project)
+        }
+    }
+
+    /// Reorders projects in the sidebar.
+    func moveProject(_ name: String, before target: String) {
+        var order = projects.map(\.name)
+        guard name != target, let from = order.firstIndex(of: name) else { return }
+        order.remove(at: from)
+        let to = order.firstIndex(of: target) ?? order.count
+        order.insert(name, at: to)
+        state.projectOrder = order
+    }
+
+    // MARK: - Tabs
+
+    /// Adds a tab with one terminal to a space and brings it to the front.
+    func addTab(to ref: SpaceRef) {
+        guard let space = space(ref) else { return }
+        let tab = LayoutTab(name: "Tab \(space.tabs.count + 1)")
+        stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.tabs.append(tab) } }
+        selectTab(tab.id, in: ref)
+        startTerminal(machineID: ref.machineID, spaceID: space.id, tabID: tab.id, paneID: tab.root.paneIDs[0], cwd: space.cwd)
+    }
+
+    /// Renames a tab.
+    func renameTab(_ tabID: String, in ref: SpaceRef, to name: String) {
+        stores[ref.machineID]?.mutate { $0.updateTab(space: ref.spaceID, tab: tabID) { $0.name = name } }
+    }
+
+    /// Closes a tab and ends its terminals. A space always keeps at least one tab.
+    func closeTab(_ tabID: String, in ref: SpaceRef) {
+        guard let space = space(ref), let tab = space.tabs.first(where: { $0.id == tabID }) else { return }
+        killTerminals(machineID: ref.machineID, paneIDs: tab.root.paneIDs)
+        if space.tabs.count == 1 {
+            // The last tab is replaced by a fresh one, so the space is never left with nothing to show.
+            let fresh = LayoutTab(name: "Tab 1")
+            stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.tabs = [fresh] } }
+            startTerminal(machineID: ref.machineID, spaceID: space.id, tabID: fresh.id, paneID: fresh.root.paneIDs[0], cwd: space.cwd)
+        } else {
+            stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.tabs.removeAll { $0.id == tabID } } }
+        }
+        focusCurrentTerminal()
+    }
+
+    /// Reorders a tab within its space.
+    func moveTab(_ tabID: String, before targetID: String, in ref: SpaceRef) {
+        stores[ref.machineID]?.mutate { doc in
+            doc.updateSpace(ref.spaceID) { space in
+                guard tabID != targetID, let from = space.tabs.firstIndex(where: { $0.id == tabID }) else { return }
+                let tab = space.tabs.remove(at: from)
+                let to = space.tabs.firstIndex(where: { $0.id == targetID }) ?? space.tabs.count
+                space.tabs.insert(tab, at: to)
+            }
+        }
+    }
+
+    // MARK: - Panes
+
+    /// Splits the focused pane of the front tab and starts a terminal in the new half.
+    func splitFocusedPane(axis: SplitAxis) {
+        guard let ref = selection, let space = space(ref), let tab = selectedTab(in: ref), let target = focusedPane(in: tab) else { return }
+        let pane = Pane()
+        // A new terminal opens where the person is working now, not at the space's root folder.
+        let cwd = terminal(machineID: ref.machineID, paneID: target)?.currentDirectory ?? space.cwd
+        stores[ref.machineID]?.mutate { doc in
+            doc.updateTab(space: ref.spaceID, tab: tab.id) { $0.root = $0.root.splitting(pane: target, axis: axis, newPane: pane) }
+        }
+        state.focusedPanes[tab.id] = pane.id
+        startTerminal(machineID: ref.machineID, spaceID: space.id, tabID: tab.id, paneID: pane.id, cwd: cwd)
+        focusCurrentTerminal()
+    }
+
+    /// Closes the focused pane of the front tab.
+    func closeFocusedPane() {
+        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+        let running = terminal(machineID: ref.machineID, paneID: pane)
+        let busy = running?.agentState == .working || running?.agentState == .blocked
+        if settings.confirmCloseRunningTerminal, busy {
+            confirm = ConfirmPrompt(
+                title: "Close this terminal?",
+                message: "An agent is still running in it. Closing the terminal stops the agent.",
+                confirm: "Close"
+            ) { [weak self] in self?.closePane(machineID: ref.machineID, paneID: pane, killTerminal: true) }
+        } else {
+            closePane(machineID: ref.machineID, paneID: pane, killTerminal: true)
+        }
+    }
+
+    /// Removes a pane. The last pane of a tab closes the tab instead.
+    func closePane(machineID: String, paneID: String, killTerminal: Bool) {
+        guard let located = stores[machineID]?.document.location(ofPane: paneID) else { return }
+        let ref = SpaceRef(machineID: machineID, spaceID: located.space.id)
+        if located.tab.root.paneIDs.count == 1 {
+            closeTab(located.tab.id, in: ref)
+            return
+        }
+        if killTerminal { killTerminals(machineID: machineID, paneIDs: [paneID]) }
+        stores[machineID]?.mutate { doc in
+            doc.updateTab(space: located.space.id, tab: located.tab.id) { tab in
+                if let next = tab.root.removing(pane: paneID) { tab.root = next }
+            }
+        }
+        state.focusedPanes.removeValue(forKey: located.tab.id)
+        focusCurrentTerminal()
+    }
+
+    /// Saves new divider positions after a drag.
+    func setFractions(_ fractions: [Double], split splitID: String, tabID: String, in ref: SpaceRef) {
+        stores[ref.machineID]?.mutate { doc in
+            doc.updateTab(space: ref.spaceID, tab: tabID) { $0.root = $0.root.settingFractions(split: splitID, to: fractions) }
+        }
+    }
+
+    /// Puts a terminal that is in no pane into a new tab of the front space.
+    func adopt(terminal: CoreTerminal, machineID: String, into ref: SpaceRef) {
+        guard ref.machineID == machineID, let session = sessions[machineID], let space = space(ref) else { return }
+        let tab = LayoutTab(name: terminal.displayName)
+        stores[machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.tabs.append(tab) } }
+        let labels = LayoutStore.labels(space: space.id, tab: tab.id, pane: tab.root.paneIDs[0])
+        Task {
+            do { try await session.setLabels(terminal.address, labels.mapValues { Optional($0) }) } catch { self.report(error) }
+        }
+        selectTab(tab.id, in: ref)
+    }
+
+    /// Ends a terminal that is in no pane.
+    func kill(terminal: CoreTerminal, machineID: String) {
+        Task { try? await sessions[machineID]?.killTerminal(terminal.address) }
+    }
+
+    // MARK: - Worktrees
+
+    /// Creates a git worktree for a space and shows it as a child space.
+    func createWorktree(parent ref: SpaceRef, branch: String, base: String?) async throws {
+        guard let session = sessions[ref.machineID], let parent = space(ref) else { return }
+        let service = WorktreeService(session: session)
+        guard let root = await service.repoRoot(for: parent.cwd) else {
+            throw WorktreeError("“\(parent.cwd)” is not inside a git repository.")
+        }
+        let made = try await service.create(repoRoot: root, branch: branch, base: base)
+        createSpace(
+            machineID: ref.machineID, name: branch, project: parent.project, cwd: made.path,
+            // A worktree made from a worktree is shown beside it, under the same main space.
+            parentID: parent.parentID ?? parent.id,
+            worktree: WorktreeInfo(repoRoot: made.repoRoot, branch: made.branch, path: made.path)
+        )
+    }
+
+    /// Asks before removing a worktree, warning when it has changes that would be lost.
+    func confirmRemoveWorktree(_ ref: SpaceRef) {
+        guard let session = sessions[ref.machineID], let space = space(ref), let info = space.worktree else { return }
+        Task {
+            let dirty = await WorktreeService(session: session).hasUncommittedChanges(path: info.path)
+            self.confirm = ConfirmPrompt(
+                title: "Remove worktree “\(space.name)”?",
+                message: dirty
+                    ? "This worktree has uncommitted changes. They will be lost. The branch “\(info.branch)” is kept."
+                    : "The checkout folder is deleted. The branch “\(info.branch)” is kept.",
+                confirm: dirty ? "Remove and Discard Changes" : "Remove"
+            ) { [weak self] in self?.removeWorktree(ref, force: dirty) }
+        }
+    }
+
+    /// Removes a worktree's checkout and its space.
+    private func removeWorktree(_ ref: SpaceRef, force: Bool) {
+        guard let session = sessions[ref.machineID], let space = space(ref), let info = space.worktree else { return }
+        Task {
+            // Terminals inside the folder must end first, or the folder cannot be removed cleanly.
+            for pane in space.paneIDs {
+                if let t = self.terminal(machineID: ref.machineID, paneID: pane) { try? await session.killTerminal(t.address) }
+            }
+            do {
+                try await WorktreeService(session: session).remove(repoRoot: info.repoRoot, path: info.path, force: force)
+                self.stores[ref.machineID]?.mutate { $0.spaces.removeAll { $0.id == ref.spaceID } }
+                if self.selection == nil, let parentID = space.parentID {
+                    self.select(SpaceRef(machineID: ref.machineID, spaceID: parentID))
+                }
+            } catch {
+                self.report(error)
+            }
+        }
+    }
+
+    // MARK: - Machines
+
+    /// Adds a machine and starts connecting to it.
+    func addMachine(name: String, sshHost: String?, session: String? = nil) {
+        let machine = MachineConfig(name: name, sshHost: sshHost, session: session)
+        machines.append(machine)
+        config.save(machines)
+        connect(machine)
+    }
+
+    /// Renames a machine. Only the name shown here changes.
+    func renameMachine(_ id: String, to name: String) {
+        guard let i = machines.firstIndex(where: { $0.id == id }) else { return }
+        machines[i].name = name
+        config.save(machines)
+    }
+
+    /// Forgets a machine. Its terminals keep running there.
+    func removeMachine(_ id: String) {
+        sessions[id]?.stop()
+        sessions.removeValue(forKey: id)
+        stores.removeValue(forKey: id)
+        cancellables.removeValue(forKey: id)
+        for (key, controller) in terminalControllers where controller.machineID == id {
+            controller.shutdown()
+            terminalControllers.removeValue(forKey: key)
+        }
+        machines.removeAll { $0.id == id }
+        config.save(machines)
+    }
+
+    // MARK: - Inbox
+
+    /// One row of the inbox.
+    struct InboxItem: Identifiable {
+        var machineID: String
+        var machineName: String
+        var terminal: CoreTerminal
+        var state: AgentState
+        var unseen: Bool
+        var location: String
+
+        var id: String { "\(machineID)/\(terminal.address)" }
+    }
+
+    /// Every terminal that reports a status, most urgent first.
+    var inbox: [InboxItem] {
+        var items: [InboxItem] = []
+        for machine in machines {
+            guard let session = sessions[machine.id], let store = stores[machine.id] else { continue }
+            for terminal in session.terminals.values where terminal.isLive {
+                guard let state = terminal.agentState, state != .other else { continue }
+                var location = "Unsorted"
+                if let pane = terminal.labels?[LayoutLabels.pane], let found = store.document.location(ofPane: pane) {
+                    location = found.space.project.isEmpty ? found.space.name : "\(found.space.project) › \(found.space.name)"
+                }
+                items.append(InboxItem(
+                    machineID: machine.id, machineName: machine.name, terminal: terminal, state: state,
+                    unseen: isUnseen(machineID: machine.id, terminal: terminal), location: location
+                ))
+            }
+        }
+        return items.sorted {
+            if $0.state.urgency != $1.state.urgency { return $0.state.urgency < $1.state.urgency }
+            return ($0.terminal.statusMs ?? 0) > ($1.terminal.statusMs ?? 0)
+        }
+    }
+
+    /// How many agents are waiting for the person: blocked, failed, or finished and not yet looked at.
+    var needsYouCount: Int {
+        inbox.filter { $0.state == .blocked || $0.state == .error || ($0.state == .done && $0.unseen) }.count
+    }
+
+    // MARK: - Helpers
+
+    /// Shows an error to the person in plain words.
+    func report(_ error: Error) {
+        if let rpc = error as? RPCError {
+            errorMessage = rpc.description
+        } else {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        }
+    }
+
+    /// Saves window state shortly after it changes, so a burst of changes is one write.
+    private func scheduleStateSave() {
+        stateSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.config.save(self.state)
+        }
+        stateSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Writes state now and waits for layout saves, for when the app is about to quit.
+    func flush() async {
+        stateSave?.cancel()
+        config.save(state)
+        for store in stores.values { await store.flush() }
+    }
+}

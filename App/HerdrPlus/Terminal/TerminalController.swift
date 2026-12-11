@@ -1,0 +1,317 @@
+//
+// TerminalController.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import AppKit
+import HerdrKit
+import SwiftTerm
+
+/// The terminal view used in panes. It adds what the app needs on top of the library's view:
+/// telling the app when it gains focus, and pasting images and files.
+final class PaneTerminalView: TerminalView {
+    var onFocus: (() -> Void)?
+    var onPasteFiles: (([URL]) -> Void)?
+    var onPasteImage: ((Data) -> Void)?
+    var onMoveToWindow: (() -> Void)?
+
+    /// Tells the controller the view is now on screen (or off it), which is when it can
+    /// know its real size and attach.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onMoveToWindow?()
+    }
+
+    /// Reports focus so the app knows which pane the person is working in. The library
+    /// sets this whenever the view gains or loses the keyboard.
+    override var hasFocus: Bool {
+        get { super.hasFocus }
+        set {
+            super.hasFocus = newValue
+            if newValue { onFocus?() }
+        }
+    }
+
+    /// Pastes text as usual. Files and images cannot be typed into a terminal, so they are
+    /// handed to the app, which puts them on the terminal's machine and types their paths.
+    override func paste(_ sender: Any) {
+        let board = NSPasteboard.general
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            onPasteFiles?(urls)
+            return
+        }
+        if board.string(forType: .string) == nil {
+            if let png = board.data(forType: .png) {
+                onPasteImage?(png)
+                return
+            }
+            if let tiff = board.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                onPasteImage?(png)
+                return
+            }
+        }
+        super.paste(sender)
+    }
+}
+
+/// Owns one pane's terminal view and its stream to Core. It attaches when the pane has a
+/// terminal, re-attaches after a reconnect, and passes keys, output and size both ways.
+@MainActor
+final class TerminalController: NSObject, TerminalViewDelegate {
+    let machineID: String
+    let paneID: String
+    let view: PaneTerminalView
+    private weak var model: AppModel?
+    private var stream: TerminalStream?
+    private var attachedAddress: String?
+    private var attachedEpoch = -1
+    private var attaching = false
+    private var retry: DispatchWorkItem?
+    /// Rises on every attach, so output from a stream that was replaced is dropped.
+    private var generation = 0
+
+    /// Creates the view for a pane. Nothing is attached until `sync()` finds a terminal.
+    init(model: AppModel, machineID: String, paneID: String) {
+        self.model = model
+        self.machineID = machineID
+        self.paneID = paneID
+        var options = TerminalOptions.default
+        options.scrollback = model.settings.scrollbackLines
+        // The view starts with no size, so its first real layout always reports a size change.
+        view = PaneTerminalView(frame: .zero, font: nil, options: options)
+        super.init()
+        view.terminalDelegate = self
+        // The app draws its own mark on the focused pane, so the system ring is not wanted.
+        view.focusRingType = .none
+        view.onFocus = { [weak self] in
+            guard let self else { return }
+            self.model?.paneFocused(machineID: self.machineID, paneID: self.paneID)
+            self.stream?.setFocus(true)
+        }
+        view.onPasteImage = { [weak self] data in self?.upload(name: "pasted-image.png", data: data) }
+        view.onPasteFiles = { [weak self] urls in self?.pasteFiles(urls) }
+        view.onMoveToWindow = { [weak self] in
+            // Layout runs after the view is added, so the size is only right on the next turn.
+            DispatchQueue.main.async { self?.sync() }
+        }
+        applyAppearance()
+    }
+
+    /// The terminal grid the view currently fits, as last reported by the view.
+    private(set) var gridSize: (cols: Int, rows: Int) = (80, 25)
+
+    /// Gives the terminal keyboard focus.
+    func focus() {
+        guard let window = view.window, window.firstResponder !== view else { return }
+        window.makeFirstResponder(view)
+    }
+
+    /// Applies the theme's colors and the person's font to the terminal.
+    func applyAppearance() {
+        guard let model else { return }
+        let colors = model.theme.terminal
+        view.nativeBackgroundColor = NSColor(hex: colors.background)
+        view.nativeForegroundColor = NSColor(hex: colors.foreground)
+        view.caretColor = NSColor(hex: colors.cursor)
+        view.selectedTextBackgroundColor = NSColor(hex: colors.selection)
+        view.installColors(colors.ansi.map { hex in
+            let c = hex.rgba
+            return SwiftTerm.Color(red: UInt16(c.r * 65535), green: UInt16(c.g * 65535), blue: UInt16(c.b * 65535))
+        })
+        let size = CGFloat(model.settings.terminalFontSize)
+        let font = NSFont(name: model.settings.terminalFontName, size: size)
+            ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        if view.font != font { view.font = font }
+    }
+
+    /// Makes the attachment match reality: attach when the pane's terminal appears or the
+    /// connection came back, detach when the terminal is gone.
+    func sync() {
+        guard let model, let session = model.session(machineID) else { return }
+        let terminal = model.terminal(machineID: machineID, paneID: paneID)
+        guard session.phase == .connected, let terminal else {
+            if terminal == nil { detach() }
+            return
+        }
+        if terminal.address == attachedAddress, session.epoch == attachedEpoch, stream != nil { return }
+        // A pane that has never been shown does not know its size yet. Attaching at a guessed
+        // size would make the program redraw twice, so it waits until it is on screen.
+        guard view.window != nil, view.bounds.width > 20 else { return }
+        attach(to: terminal.address, session: session)
+    }
+
+    /// Opens a stream to the terminal and starts drawing its output.
+    private func attach(to address: String, session: MachineSession) {
+        guard !attaching else { return }
+        attaching = true
+        retry?.cancel()
+        detach()
+        generation += 1
+        let mine = generation
+        let epoch = session.epoch
+        let size = gridSize
+        let colors = model?.theme.terminal
+        // Core answers a program's color queries with these, so agents pick readable colors.
+        let display: JSONValue = [
+            "fg": .string(colors?.foreground.rgbHex ?? "#ffffff"),
+            "bg": .string(colors?.background.rgbHex ?? "#000000"),
+            "cursor": .string(colors?.cursor.rgbHex ?? "#ffffff"),
+        ]
+        Task { @MainActor in
+            defer { self.attaching = false }
+            do {
+                let stream = try await session.attach(address, cols: size.cols, rows: size.rows, history: self.model?.settings.scrollbackLines ?? 2000, display: display)
+                guard mine == self.generation else { stream.close(); return }
+                // Core repaints the whole screen and history, so the old contents are cleared first.
+                self.view.resetToInitialState()
+                self.stream = stream
+                self.attachedAddress = address
+                self.attachedEpoch = epoch
+                stream.onEvent { [weak self] event in
+                    DispatchQueue.main.async { self?.receive(event, generation: mine) }
+                }
+                // The view may have been resized while the attach was in flight.
+                let now = self.gridSize
+                if now.cols != size.cols || now.rows != size.rows { stream.resize(cols: now.cols, rows: now.rows) }
+                if self.view.window?.firstResponder === self.view { stream.setFocus(true) }
+            } catch {
+                // A kept terminal that just lost its shell refuses attaches until Core restarts it.
+                self.scheduleRetry()
+            }
+        }
+    }
+
+    /// Tries to attach again shortly, for a terminal that is between shells.
+    private func scheduleRetry() {
+        retry?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.sync() }
+        retry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// Handles one stream event on the main thread.
+    private func receive(_ event: StreamEvent, generation mine: Int) {
+        guard mine == generation else { return }
+        switch event {
+        case .data(let data):
+            view.feed(byteArray: [UInt8](data)[...])
+            // Credit is returned only after drawing, which is what throttles a flood of output.
+            stream?.acknowledge(bytes: data.count)
+        case .resize:
+            break
+        case .closed:
+            stream = nil
+            attachedAddress = nil
+            scheduleRetry()
+        }
+    }
+
+    /// Closes the stream. The terminal keeps running in Core.
+    private func detach() {
+        stream?.close()
+        stream = nil
+        attachedAddress = nil
+    }
+
+    /// Releases everything when the pane is gone.
+    func shutdown() {
+        retry?.cancel()
+        generation += 1
+        detach()
+        view.removeFromSuperview()
+    }
+
+    // MARK: - Pasting files and images
+
+    /// Sends bytes to the terminal's machine and types the resulting path, which is how an
+    /// agent on another machine is given a screenshot.
+    private func upload(name: String, data: Data) {
+        guard let model, let session = model.session(machineID), let address = attachedAddress else { return }
+        guard data.count <= 8 * 1024 * 1024 else {
+            model.errorMessage = "“\(name)” is larger than 8 MB and cannot be pasted."
+            return
+        }
+        Task { @MainActor in
+            do {
+                let path = try await session.putFile(terminal: address, name: name, data: data)
+                self.typePath(path)
+            } catch {
+                model.report(error)
+            }
+        }
+    }
+
+    /// Pastes files: on this Mac their paths are typed as they are; for a remote machine the
+    /// files are sent there first.
+    private func pasteFiles(_ urls: [URL]) {
+        guard let model else { return }
+        if model.machine(machineID)?.isLocal == true {
+            for url in urls { typePath(url.path) }
+            return
+        }
+        for url in urls {
+            guard let data = try? Data(contentsOf: url) else { continue }
+            upload(name: url.lastPathComponent, data: data)
+        }
+    }
+
+    /// Types a path into the program, quoted when it has characters a shell would split on.
+    private func typePath(_ path: String) {
+        let safe = path.allSatisfy { $0.isLetter || $0.isNumber || "/._-~+".contains($0) }
+        let text = safe ? path : "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        stream?.send(Data((text + " ").utf8))
+    }
+
+    // MARK: - TerminalViewDelegate
+
+    /// The view's grid changed; Core is told so the program redraws at the new size.
+    nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        MainActor.assumeIsolated {
+            gridSize = (max(newCols, 2), max(newRows, 2))
+            stream?.resize(cols: newCols, rows: newRows)
+        }
+    }
+
+    /// Keys and terminal replies from the view go to the program.
+    nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        let bytes = Data(data)
+        MainActor.assumeIsolated { stream?.send(bytes) }
+    }
+
+    /// Titles come from Core's events, so the view's own title reports are not used.
+    nonisolated func setTerminalTitle(source: TerminalView, title: String) {}
+
+    /// Core tracks the working folder, so the view's own reports are not used.
+    nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+
+    /// Nothing to do when the person scrolls.
+    nonisolated func scrolled(source: TerminalView, position: Double) {}
+
+    /// Opens a clicked link in the default app.
+    nonisolated func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        guard let url = URL(string: link) else { return }
+        DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+    }
+
+    /// The bell is silent; agent state is shown by status marks and notifications instead.
+    nonisolated func bell(source: TerminalView) {}
+
+    /// A program asked to put text on the clipboard.
+    nonisolated func clipboardCopy(source: TerminalView, content: Data) {
+        guard let text = String(data: content, encoding: .utf8) else { return }
+        DispatchQueue.main.async {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
+
+    /// Inline-image content is not handled yet.
+    nonisolated func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+
+    /// Nothing to do when a range of rows is redrawn.
+    nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+}

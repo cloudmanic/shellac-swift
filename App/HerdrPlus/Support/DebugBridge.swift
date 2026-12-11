@@ -1,0 +1,125 @@
+//
+// DebugBridge.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+#if DEBUG
+import AppKit
+import HerdrKit
+
+/// Lets a script drive a development build, for automated checks. It reads commands, one per
+/// line, from `cache/debug-commands` under the app's home folder. It is compiled only into
+/// debug builds and does nothing unless `HERDR_PLUS_DEBUG_BRIDGE` is set.
+@MainActor
+final class DebugBridge {
+    static let shared = DebugBridge()
+    private var timer: Timer?
+    private var offset: UInt64 = 0
+    private var url: URL { AppModel.shared.config.paths.cache.appendingPathComponent("debug-commands") }
+
+    /// Starts watching the command file.
+    func start() {
+        guard ProcessInfo.processInfo.environment["HERDR_PLUS_DEBUG_BRIDGE"] != nil else { return }
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.poll() }
+        }
+    }
+
+    /// Reads and runs any lines added since the last look.
+    private func poll() {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: offset)
+        guard let data = try? handle.readToEnd(), !data.isEmpty else { return }
+        offset += UInt64(data.count)
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") { run(String(line)) }
+    }
+
+    /// Runs one command.
+    private func run(_ line: String) {
+        let model = AppModel.shared
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let arg = parts.count > 1 ? parts[1] : ""
+        switch parts.first ?? "" {
+        case "space":
+            // space <project>|<name>|<cwd>
+            let f = arg.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            if f.count == 3, let machine = model.machines.first { model.createSpace(machineID: machine.id, name: f[1], project: f[0], cwd: f[2]) }
+        case "tab": if let ref = model.selection { model.addTab(to: ref) }
+        case "split-right": model.splitFocusedPane(axis: .horizontal)
+        case "split-down": model.splitFocusedPane(axis: .vertical)
+        case "close": model.closeFocusedPane()
+        case "next-pane": model.focusAdjacentPane(forward: true)
+        case "select-tab": model.selectTab(index: Int(arg) ?? 0)
+        case "select-space":
+            if let entry = model.projects.flatMap(\.spaces).flatMap({ [$0] + $0.worktrees }).first(where: { $0.space.name == arg }) { model.select(entry.ref) }
+        case "worktree":
+            if let ref = model.selection {
+                Task { do { try await model.createWorktree(parent: ref, branch: arg, base: nil) } catch { model.report(error) } }
+            }
+        case "theme": model.settings.themeMode = arg
+        case "palette": model.paletteVisible.toggle()
+        case "inbox": model.inboxVisible.toggle()
+        case "sheet-space": model.sheet = .newSpace(project: nil)
+        case "sheet-machine": model.sheet = .addMachine
+        case "sheet-close": model.sheet = nil
+        case "type":
+            // Types into the focused terminal; `<CR>` in the text is a Return.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                model.controller(machineID: ref.machineID, paneID: pane).view.send(txt: arg.replacingOccurrences(of: "<CR>", with: "\r"))
+            }
+        case "snapshot": snapshot(to: arg)
+        case "dump": dump(to: arg)
+        case "quit": NSApp.terminate(nil)
+        default: break
+        }
+    }
+
+    /// Saves a picture of the main window by rendering its layer tree, which needs no
+    /// screen-recording permission and works while the display is asleep.
+    private func snapshot(to path: String) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 300 }),
+              let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { return }
+        let scale: CGFloat = 2
+        let size = view.bounds.size
+        guard let context = CGContext(
+            data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return }
+        context.scaleBy(x: scale, y: scale)
+        layer.render(in: context)
+        guard let image = context.makeImage() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// Writes a text description of the app's state, for checks that do not need a picture.
+    private func dump(to path: String) {
+        let model = AppModel.shared
+        var out = "theme=\(model.theme.id)\n"
+        // The window number lets a script capture this window with `screencapture -l`.
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) { out += "window=\(window.windowNumber)\n" }
+        for machine in model.machines {
+            let session = model.session(machine.id)
+            out += "machine \(machine.name) phase=\(String(describing: session?.phase ?? .idle)) terminals=\(session?.terminals.count ?? 0)\n"
+        }
+        for project in model.projects {
+            out += "project \(project.name)\n"
+            for entry in project.spaces.flatMap({ [$0] + $0.worktrees }) {
+                out += "  space \(entry.space.name) cwd=\(entry.space.cwd) worktree=\(entry.space.worktree?.branch ?? "-")\n"
+                for tab in entry.space.tabs {
+                    let panes = tab.root.paneIDs.map { id in model.terminal(machineID: entry.ref.machineID, paneID: id)?.address ?? "none" }
+                    out += "    tab \(tab.name) panes=\(panes.joined(separator: ","))\n"
+                }
+            }
+        }
+        out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"
+        out += "inbox=\(model.inbox.count) needsYou=\(model.needsYouCount)\n"
+        out += "error=\(model.errorMessage ?? "-")\n"
+        try? out.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+}
+#endif
