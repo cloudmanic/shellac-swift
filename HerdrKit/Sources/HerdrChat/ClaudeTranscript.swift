@@ -49,6 +49,10 @@ public struct ClaudeTranscript: TranscriptReader {
             return
         }
         guard let blocks = message["content"]?.arrayValue else { return }
+        // The person's words are held back until the end of the record, so that the pictures
+        // they sent with a message come before its text, the way a chat shows them.
+        var personText: [(id: String, text: String)] = []
+        defer { for entry in personText { addUserText(entry.text, id: entry.id, time: time) } }
         for (n, block) in blocks.enumerated() {
             let id = "\(uuid)-\(n)"
             switch block["type"]?.stringValue {
@@ -58,10 +62,17 @@ public struct ClaudeTranscript: TranscriptReader {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty { items.append(ChatItem(id: id, kind: .assistant(trimmed), time: time)) }
                 } else if !meta {
-                    addUserText(text, id: id, time: time)
+                    personText.append((id, text))
                 }
             case "image":
-                if type == "user", !meta { items.append(ChatItem(id: id, kind: .user("[Image]"), time: time)) }
+                guard type == "user", !meta else { continue }
+                if let encoded = block["source"]?["data"]?.stringValue, let data = Data(base64Encoded: encoded) {
+                    let image = ChatImage(id: id, data: data, mediaType: block["source"]?["media_type"]?.stringValue ?? "image/png")
+                    items.append(ChatItem(id: id, kind: .image(image), time: time))
+                } else {
+                    // A picture this reader cannot decode still shows that a picture was sent.
+                    items.append(ChatItem(id: id, kind: .user("[Image]"), time: time))
+                }
             case "tool_use":
                 guard let toolID = block["id"]?.stringValue, toolIndex[toolID] == nil else { continue }
                 let call = Self.toolCall(id: toolID, name: block["name"]?.stringValue ?? "Tool", input: block["input"] ?? .null)
@@ -88,7 +99,7 @@ public struct ClaudeTranscript: TranscriptReader {
             items.append(ChatItem(id: id, kind: .command(line), time: time))
             return
         }
-        let text = Self.strippingNotes(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = Self.strippingPictureMarks(Self.strippingNotes(raw)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         items.append(ChatItem(id: id, kind: .user(text), time: time))
     }
@@ -180,6 +191,12 @@ public struct ClaudeTranscript: TranscriptReader {
             }
         }
         return out
+    }
+
+    /// Removes the `[Image #1]` marks the program puts where a picture was pasted. The
+    /// picture itself is shown, so the mark would only be noise.
+    static func strippingPictureMarks(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\[Image #\d+\] ?"#, with: "", options: .regularExpression)
     }
 
     /// Reads the file's timestamps, which carry fractions of a second.

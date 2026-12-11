@@ -53,6 +53,19 @@ struct ConfirmPrompt: Identifiable {
     var action: () -> Void
 }
 
+/// Why a chat message with pictures could not be sent.
+enum ChatSendError: LocalizedError {
+    case agentIsAsking
+    case terminalNotReady
+
+    var errorDescription: String? {
+        switch self {
+        case .agentIsAsking: return "The agent is waiting for an answer. Answer it in the terminal first."
+        case .terminalNotReady: return "The terminal is not connected yet. Try again in a moment."
+        }
+    }
+}
+
 /// The whole app's state: machines, their connections and layouts, what is selected, and
 /// every action the person can take. Views read from here and call into here.
 @MainActor
@@ -418,11 +431,33 @@ final class AppModel: ObservableObject {
         return made
     }
 
-    /// Sends a chat message to the agent in a pane. Core pastes it into the agent's own input
-    /// and presses Return, which is the same as typing it in the terminal.
-    func sendChat(_ text: String, machineID: String, paneID: String) async throws {
+    /// Sends a chat message to the agent in a pane. Text goes through Core, which pastes it
+    /// into the agent's own input and presses Return at a safe moment.
+    ///
+    /// A message with pictures is pasted through the terminal the way a person pastes: each
+    /// picture is copied to the agent's machine and its path is pasted alone, which is how the
+    /// agent knows to attach it as a picture. Core's own send would wait a long time here,
+    /// because it sees the pasted path as a draft the person is still typing.
+    func sendChat(_ text: String, attachments: [ChatAttachment] = [], machineID: String, paneID: String) async throws {
         guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { throw SessionError.notConnected }
-        _ = try await session.call("terminal.send", ["terminal": .string(terminal.address), "text": .string(text)])
+        if attachments.isEmpty {
+            _ = try await session.call("terminal.send", ["terminal": .string(terminal.address), "text": .string(text)])
+            return
+        }
+        // A paste would go into the agent's question and not into a new message.
+        guard terminal.agentState != .blocked else { throw ChatSendError.agentIsAsking }
+        let controller = controller(machineID: machineID, paneID: paneID)
+        for attachment in attachments {
+            let path = try await session.putFile(terminal: terminal.address, name: attachment.name, data: attachment.data)
+            guard controller.paste(path) else { throw ChatSendError.terminalNotReady }
+            // The agent reads the picture file before it shows it as attached.
+            try await Task.sleep(nanoseconds: 700_000_000)
+        }
+        if !text.isEmpty {
+            guard controller.paste(text) else { throw ChatSendError.terminalNotReady }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        controller.pressReturn()
     }
 
     /// Presses the agent's stop key.

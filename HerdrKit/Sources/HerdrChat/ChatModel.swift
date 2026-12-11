@@ -39,11 +39,32 @@ public struct ToolCall: Equatable, Sendable {
     public var finished: Bool { result != nil }
 }
 
+/// A picture in the conversation.
+public struct ChatImage: Equatable, Sendable {
+    public var id: String
+    /// The picture's bytes, in the format `mediaType` names.
+    public var data: Data
+    public var mediaType: String
+
+    /// Builds a picture entry.
+    public init(id: String, data: Data, mediaType: String) {
+        self.id = id
+        self.data = data
+        self.mediaType = mediaType
+    }
+
+    /// Two pictures are the same when they are the same entry. Comparing the bytes of every
+    /// picture on each read of the file would be slow, and an entry's bytes never change.
+    public static func == (a: ChatImage, b: ChatImage) -> Bool { a.id == b.id }
+}
+
 /// One entry in a conversation, in the order it happened.
 public struct ChatItem: Equatable, Identifiable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// Something the person typed.
         case user(String)
+        /// A picture the person sent.
+        case image(ChatImage)
         /// Something the agent said, as Markdown.
         case assistant(String)
         /// A slash command the person ran, such as `/clear`.

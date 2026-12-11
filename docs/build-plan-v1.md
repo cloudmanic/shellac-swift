@@ -229,10 +229,10 @@ How it works:
 - `HerdrKit/Sources/HerdrChat` holds the reader. `ClaudeTranscript` turns the file's lines into chat entries. `ChatFeed` follows the file.
 - A message typed in the chat goes to the agent through Core (`terminal.send`), which is the same as typing it in the terminal. The stop button uses `terminal.interrupt`.
 - When the agent asks a permission question, the chat shows a banner with a button that opens the terminal.
+- A picture can be pasted (`⌘V`) or dropped into the chat box. On send, the app copies it to the agent's machine (`terminal.put`) and pastes its path into the agent alone, which is how Claude Code attaches a picture. The picture then shows in the chat from the conversation file, so it also shows on other devices.
 
 Not built yet:
 
 1. Readers for other agents (Codex is next). Each agent needs its own reader behind `TranscriptReader`.
 2. Yes and No buttons for permission questions inside the chat.
 3. Loading the older part of a long conversation. The chat starts with the last 1.5 MB of the file.
-4. Pictures in the chat box.

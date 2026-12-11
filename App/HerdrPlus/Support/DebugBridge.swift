@@ -114,6 +114,19 @@ final class DebugBridge {
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
         case "chat": model.toggleChat()
+        case "chat-paste-image":
+            // Pastes a picture file into the chat box with a real Command-V key event. The
+            // picture goes on a clipboard of the test's own, so the person's clipboard is not touched.
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: arg)),
+                  let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) else { break }
+            let board = NSPasteboard(name: NSPasteboard.Name("com.cloudmanic.herdrplus.test"))
+            board.clearContents()
+            board.setData(data, forType: .png)
+            ChatAttachment.pasteboard = board
+            if let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9
+            ) { NSApp.sendEvent(event) }
         case "chat-send":
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
                 Task { try? await model.sendChat(arg, machineID: ref.machineID, paneID: pane) }

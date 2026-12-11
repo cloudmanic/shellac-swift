@@ -127,10 +127,11 @@ public final class ChatFeed: ObservableObject {
 
     /// The shell line that reads the file. It finds the conversation from the agent's process
     /// record, then prints a header and the lines. Only lines that can be chat entries are
-    /// sent, because the file also holds large records the view never shows.
+    /// sent, because the file also holds large records the view never shows. A line can hold
+    /// a whole picture, so lines are only cut when they are far larger than a picture gets.
     nonisolated static func script(pid: Int, conversation: String?, offset: Int) -> String {
         let known = conversation ?? "-"
-        let pick = #"grep -E '^\{"parentUuid"|^\{"type":"(user|assistant)"' | cut -c1-400000"#
+        let pick = #"grep -E '^\{"parentUuid"|^\{"type":"(user|assistant)"' | cut -c1-6000000"#
         return """
         s=$(sed -n 's/.*"sessionId" *: *"\\([^"]*\\)".*/\\1/p' "$HOME/.claude/sessions/\(pid).json" 2>/dev/null | head -1); \
         if [ -z "$s" ]; then echo "HPCHAT - 0 full"; exit 0; fi; \

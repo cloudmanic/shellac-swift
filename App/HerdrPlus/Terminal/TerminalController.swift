@@ -277,6 +277,19 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         stream?.send(Data((text + " ").utf8))
     }
 
+    /// Pastes text into the program the way a terminal pastes it: marked as one paste, so the
+    /// program takes it as a block and not as keys. False when the terminal is not attached.
+    func paste(_ text: String) -> Bool {
+        guard let stream else { return false }
+        stream.send(Data(("\u{1b}[200~" + text + "\u{1b}[201~").utf8))
+        return true
+    }
+
+    /// Presses Return in the program.
+    func pressReturn() {
+        stream?.send(Data("\r".utf8))
+    }
+
     // MARK: - TerminalViewDelegate
 
     /// The view's grid changed; Core is told so the program redraws at the new size.

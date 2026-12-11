@@ -48,9 +48,23 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(edit.result, "File not found")
         XCTAssertTrue(edit.failed)
         XCTAssertEqual(kinds[4], .command("/clear"))
-        XCTAssertEqual(kinds[5], .user("Thanks"))
-        XCTAssertEqual(kinds[6], .user("[Image]"))
+        XCTAssertEqual(kinds[5], .user("[Image]"))
+        XCTAssertEqual(kinds[6], .user("Thanks"))
         XCTAssertNotNil(reader.items[0].time)
+    }
+
+    /// A picture the person sent comes out as a picture, with its bytes, before the words
+    /// sent with it. The mark the program leaves in the words is taken out.
+    func testClaudeTranscriptImage() {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+        let line = #"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Image #1] What is this?"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"\#(bytes.base64EncodedString())"}}]},"uuid":"i1"}"#
+        var reader = ClaudeTranscript()
+        reader.ingest(text: line)
+        XCTAssertEqual(reader.items.count, 2)
+        XCTAssertEqual(reader.items[1].kind, .user("What is this?"))
+        guard case .image(let image) = reader.items[0].kind else { return XCTFail("image missing") }
+        XCTAssertEqual(image.data, bytes)
+        XCTAssertEqual(image.mediaType, "image/png")
     }
 
     /// Reading the same lines twice, or in two parts, gives the same entries once.

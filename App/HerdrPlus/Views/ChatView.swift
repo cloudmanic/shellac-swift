@@ -6,13 +6,65 @@
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
+import AppKit
 import HerdrKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// A picture waiting in the chat box to be sent.
+struct ChatAttachment: Identifiable, Equatable {
+    let id = UUID()
+    /// The file name the picture gets on the agent's machine.
+    var name: String
+    var data: Data
+    var image: NSImage
+
+    /// The clipboard that Paste reads. A test points this at its own clipboard so that it
+    /// does not replace what the person has copied.
+    static var pasteboard: NSPasteboard = .general
+
+    /// The largest picture that can be sent, which is the most Core takes in one file.
+    static let sizeLimit = 8 * 1024 * 1024
+
+    /// Two attachments are the same only when they are the same paste.
+    static func == (a: ChatAttachment, b: ChatAttachment) -> Bool { a.id == b.id }
+
+    /// Builds an attachment from picture bytes, or nil when the bytes are not a picture.
+    static func make(data: Data, fileExtension: String) -> ChatAttachment? {
+        guard let image = NSImage(data: data) else { return nil }
+        let stamp = Int(Date().timeIntervalSince1970 * 1000) % 100_000_000
+        return ChatAttachment(name: "image-\(stamp)-\(Int.random(in: 100...999)).\(fileExtension)", data: data, image: image)
+    }
+
+    /// The pictures on the clipboard: picture files copied in Finder, or a copied picture such
+    /// as a screenshot. Empty when the clipboard holds text, so that text pastes as text.
+    static func fromPasteboard(_ board: NSPasteboard = pasteboard) -> [ChatAttachment] {
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            return urls.compactMap(fromFile)
+        }
+        guard board.string(forType: .string) == nil else { return [] }
+        if let png = board.data(forType: .png) { return [make(data: png, fileExtension: "png")].compactMap { $0 } }
+        if let tiff = board.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+            return [make(data: png, fileExtension: "png")].compactMap { $0 }
+        }
+        return []
+    }
+
+    /// Reads a picture file. Files that are not pictures give nil.
+    static func fromFile(_ url: URL) -> ChatAttachment? {
+        let ext = url.pathExtension.lowercased()
+        guard ["png", "jpg", "jpeg", "gif", "webp"].contains(ext), let data = try? Data(contentsOf: url) else { return nil }
+        return make(data: data, fileExtension: ext)
+    }
+}
 
 /// A message the person sent from the chat view that the agent's conversation does not show yet.
 struct PendingMessage: Identifiable, Equatable {
     let id = UUID()
     var text: String
+    var attachments: [ChatAttachment] = []
+    /// How many of the person's entries the conversation must show before this one is in it.
+    var showsAfter: Int
     var error: String?
 }
 
@@ -27,6 +79,9 @@ struct ChatPaneView: View {
     @ObservedObject var feed: ChatFeed
     @State private var draft = ""
     @State private var pending: [PendingMessage] = []
+    @State private var attachments: [ChatAttachment] = []
+    @State private var attachError: String?
+    @State private var pasteMonitor: Any?
     @FocusState private var composing: Bool
 
     /// The widest the conversation gets, so lines stay easy to read in a wide pane.
@@ -47,11 +102,17 @@ struct ChatPaneView: View {
         }
         .background(SwiftUI.Color(theme.interface.content))
         .font(.system(size: theme.metrics.uiFontSize))
-        .onAppear { follow(pid) }
+        .onAppear { follow(pid); watchPaste() }
+        .onChange(of: composing) { _, on in if on { model.paneFocused(machineID: ref.machineID, paneID: paneID) } }
+        .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
         .onChange(of: pid) { _, new in follow(new) }
         .onChange(of: terminal.agentState) { _, state in feed.interval = state == .working ? 0.5 : 1.0 }
         .onChange(of: feed.items.count) { _, _ in settlePending() }
-        .onDisappear { feed.stop() }
+        .onDisappear {
+            feed.stop()
+            if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
+            pasteMonitor = nil
+        }
     }
 
     /// Points the reader at the agent and starts it. With no agent it keeps what it has.
@@ -108,7 +169,10 @@ struct ChatPaneView: View {
                 ForEach(feed.items) { item in ChatRow(item: item) }
                 ForEach(pending) { message in
                     VStack(alignment: .trailing, spacing: 4) {
-                        UserBubble(text: message.text).opacity(message.error == nil ? 0.55 : 1)
+                        ForEach(message.attachments) { attachment in
+                            ChatPicture(image: attachment.image).opacity(message.error == nil ? 0.55 : 1)
+                        }
+                        if !message.text.isEmpty { UserBubble(text: message.text).opacity(message.error == nil ? 0.55 : 1) }
                         if let error = message.error {
                             Label(error, systemImage: "exclamationmark.triangle.fill")
                                 .font(.system(size: theme.metrics.uiFontSize - 1))
@@ -147,42 +211,121 @@ struct ChatPaneView: View {
         .padding(.bottom, 8)
     }
 
-    /// The box the person types in. Return sends; Option-Return starts a new line.
+    /// The box the person types in, with the pictures waiting to be sent above it. Return
+    /// sends; Option-Return starts a new line.
     private var composer: some View {
-        let ready = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message Claude Code", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...10)
-                .focused($composing)
-                .onSubmit(send)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(SwiftUI.Color(theme.interface.elevated), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
-                .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
-            if terminal.agentState == .working {
-                Button {
-                    model.interruptAgent(machineID: ref.machineID, paneID: paneID)
-                } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 24))
+        let ready = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            if let attachError {
+                Label(attachError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: theme.metrics.uiFontSize - 1))
+                    .foregroundStyle(SwiftUI.Color(theme.status.error))
+            }
+            if !attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(attachments) { attachment in attachmentChip(attachment) }
+                    }
+                    .padding(.top, 6)
+                    .padding(.trailing, 6)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Message Claude Code", text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...10)
+                    .focused($composing)
+                    .onSubmit(send)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(SwiftUI.Color(theme.interface.elevated), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
+                if terminal.agentState == .working {
+                    Button {
+                        model.interruptAgent(machineID: ref.machineID, paneID: paneID)
+                    } label: {
+                        Image(systemName: "stop.circle.fill").font(.system(size: 24))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    .help("Stop")
+                }
+                Button(action: send) {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                .help("Stop")
+                .foregroundStyle(SwiftUI.Color(ready ? theme.interface.accent : theme.interface.textTertiary))
+                .disabled(!ready)
+                .help("Send")
             }
-            Button(action: send) {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(SwiftUI.Color(ready ? theme.interface.accent : theme.interface.textTertiary))
-            .disabled(!ready)
-            .help("Send")
         }
         .frame(maxWidth: column)
         .padding(.horizontal, 18)
         .padding(.top, 6)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity)
+    }
+
+    /// One waiting picture, with a button to take it out again.
+    private func attachmentChip(_ attachment: ChatAttachment) -> some View {
+        Image(nsImage: attachment.image)
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(width: 64, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2))
+            .overlay(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2).stroke(SwiftUI.Color(theme.interface.border)))
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    attachments.removeAll { $0.id == attachment.id }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.65))
+                }
+                .buttonStyle(.plain)
+                .offset(x: 6, y: -6)
+                .help("Remove Picture")
+            }
+            .accessibilityLabel("Picture to send")
+    }
+
+    /// Adds pictures to the chat box, and says so when one is too large to send.
+    private func attach(_ found: [ChatAttachment]) {
+        let fits = found.filter { $0.data.count <= ChatAttachment.sizeLimit }
+        attachError = fits.count < found.count ? "A picture larger than 8 MB cannot be sent." : nil
+        attachments.append(contentsOf: fits)
+        composing = true
+    }
+
+    /// Catches Paste while this chat box has the keyboard and the clipboard holds a picture.
+    /// A text box pastes only text, so without this a pasted picture would do nothing.
+    private func watchPaste() {
+        guard pasteMonitor == nil else { return }
+        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.charactersIgnoringModifiers == "v",
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  let window = event.window, window.firstResponder is NSText, window.attachedSheet == nil,
+                  model.isCurrentPane(machineID: ref.machineID, paneID: paneID),
+                  model.isChat(machineID: ref.machineID, paneID: paneID) else { return event }
+            let found = ChatAttachment.fromPasteboard()
+            guard !found.isEmpty else { return event }
+            attach(found)
+            return nil
+        }
+    }
+
+    /// Takes pictures dropped on the chat.
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        var taken = false
+        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
+            taken = true
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, let attachment = ChatAttachment.fromFile(url) else { return }
+                DispatchQueue.main.async { attach([attachment]) }
+            }
+        }
+        return taken
     }
 
     /// Shown when the terminal does not run an agent this view can read.
@@ -206,13 +349,17 @@ struct ChatPaneView: View {
     /// conversation shows it.
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let pictures = attachments
+        guard !text.isEmpty || !pictures.isEmpty else { return }
         draft = ""
-        let message = PendingMessage(text: text)
+        attachments = []
+        attachError = nil
+        let waiting = pending.filter { $0.error == nil }.count
+        let message = PendingMessage(text: text, attachments: pictures, showsAfter: personEntries + waiting)
         pending.append(message)
         Task {
             do {
-                try await model.sendChat(text, machineID: ref.machineID, paneID: paneID)
+                try await model.sendChat(text, attachments: pictures, machineID: ref.machineID, paneID: paneID)
             } catch {
                 let reason = (error as? RPCError)?.message ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
                 if let index = pending.firstIndex(where: { $0.id == message.id }) { pending[index].error = "Not sent. \(reason)" }
@@ -220,14 +367,29 @@ struct ChatPaneView: View {
         }
     }
 
-    /// Drops the faded copies of messages that the conversation now shows.
+    /// How many messages from the person the conversation shows. A message with pictures
+    /// counts once, though it is drawn as several entries.
+    private var personEntries: Int {
+        var count = 0
+        var lastWasPerson = false
+        for item in feed.items {
+            switch item.kind {
+            case .user, .image:
+                if !lastWasPerson { count += 1 }
+                lastWasPerson = true
+            default:
+                lastWasPerson = false
+            }
+        }
+        return count
+    }
+
+    /// Drops the faded copies of messages that the conversation now shows. The agent rewrites
+    /// a message that has pictures, so the copies are matched by count and not by their text.
     private func settlePending() {
         guard !pending.isEmpty else { return }
-        let recent = feed.items.suffix(12).compactMap { item -> String? in
-            if case .user(let text) = item.kind { return text }
-            return nil
-        }
-        pending.removeAll { message in message.error == nil && recent.contains(message.text) }
+        let shown = personEntries
+        pending.removeAll { $0.error == nil && shown > $0.showsAfter }
     }
 }
 
@@ -240,6 +402,12 @@ struct ChatRow: View {
         switch item.kind {
         case .user(let text):
             UserBubble(text: text).frame(maxWidth: .infinity, alignment: .trailing)
+        case .image(let picture):
+            if let image = ChatPicture.decoded(picture) {
+                ChatPicture(image: image).frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                UserBubble(text: "[Image]").frame(maxWidth: .infinity, alignment: .trailing)
+            }
         case .assistant(let text):
             MarkdownText(text: text).frame(maxWidth: .infinity, alignment: .leading)
         case .command(let line):
@@ -253,6 +421,44 @@ struct ChatRow: View {
         case .tool(let call):
             ToolCard(call: call)
         }
+    }
+}
+
+/// A picture the person sent. A click opens it at full size.
+struct ChatPicture: View {
+    @Environment(\.theme) private var theme
+    let image: NSImage
+
+    /// Decoded pictures, kept so that scrolling does not decode the same bytes again.
+    private static let cache = NSCache<NSString, NSImage>()
+
+    /// The picture for a conversation entry, or nil when its bytes are not a picture.
+    static func decoded(_ picture: ChatImage) -> NSImage? {
+        if let hit = cache.object(forKey: picture.id as NSString) { return hit }
+        guard let image = NSImage(data: picture.data) else { return nil }
+        cache.setObject(image, forKey: picture.id as NSString)
+        return image
+    }
+
+    var body: some View {
+        Image(nsImage: image)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(maxWidth: 340, maxHeight: 260, alignment: .trailing)
+            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
+            .onTapGesture(perform: open)
+            .help("Click to open")
+            .accessibilityLabel("Picture")
+    }
+
+    /// Opens the picture in the Mac's picture viewer, from a copy in the temporary folder.
+    private func open() {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("herdr-plus-picture-\(abs(png.hashValue)).png")
+        guard (try? png.write(to: url)) != nil else { return }
+        NSWorkspace.shared.open(url)
     }
 }
 
