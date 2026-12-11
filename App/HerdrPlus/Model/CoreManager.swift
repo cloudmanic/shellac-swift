@@ -18,6 +18,8 @@ final class CoreManager: ObservableObject {
         var isMac: Bool
         /// Where Core's program is on the machine.
         var corePath: String
+        /// True when Core on a Mac can already read the folders macOS guards.
+        var hasDiskAccess = false
     }
 
     /// The newest version Herdr has published. Nil until the first check has an answer.
@@ -72,14 +74,20 @@ final class CoreManager: ObservableObject {
         Task { await install(machine, session: session, updating: false) }
     }
 
-    /// Learns if a connected machine is a Mac and where its Core is. It is asked once per machine.
+    /// Learns if a connected machine is a Mac, where its Core is, and if that Core has Full
+    /// Disk Access. A Mac that has no access yet is asked again each time, so the note
+    /// about it goes away once the person has given the access.
     func learn(_ machineID: String, session: MachineSession) async {
-        guard facts[machineID] == nil, session.phase == .connected else { return }
-        let line = "uname -s; PATH=\"$HOME/.local/bin:$PATH\" command -v herdr-core || command -v hc"
+        if let known = facts[machineID], !known.isMac || known.hasDiskAccess { return }
+        guard session.phase == .connected else { return }
+        // Only a program with Full Disk Access can list this folder, and macOS does not
+        // ask the person anything when it says no.
+        let line = "uname -s; PATH=\"$HOME/.local/bin:$PATH\" command -v herdr-core || command -v hc || echo; ls \"$HOME/Library/Application Support/com.apple.TCC\" >/dev/null 2>&1 && echo HPFDA"
         guard let result = try? await session.exec(line: line, timeout: 10) else { return }
-        let lines = result.stdoutText.split(separator: "\n").map(String.init)
-        guard let system = lines.first else { return }
-        facts[machineID] = Facts(isMac: system == "Darwin", corePath: lines.count > 1 ? lines[1] : "")
+        let lines = result.stdoutText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard let system = lines.first, !system.isEmpty else { return }
+        let next = Facts(isMac: system == "Darwin", corePath: lines.count > 1 ? lines[1] : "", hasDiskAccess: lines.contains("HPFDA"))
+        if facts[machineID] != next { facts[machineID] = next }
     }
 
     /// Opens the Full Disk Access list on a Mac's own screen.

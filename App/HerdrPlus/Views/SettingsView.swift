@@ -124,7 +124,15 @@ struct MachineSettings: View {
             }
         }
         .formStyle(.grouped)
-        .task { await model.cores.checkLatest() }
+        .task {
+            await model.cores.checkLatest()
+            // The notes about Mac folders are checked again while this tab shows, so a note
+            // goes away soon after the person gives the access.
+            while !Task.isCancelled {
+                for machine in model.machines { if let session = model.session(machine.id) { await model.cores.learn(machine.id, session: session) } }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
         .sheet(isPresented: $adding) {
             AddMachineSheet().environmentObject(model)
         }
@@ -186,7 +194,7 @@ struct MachineSettingsRow: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !model.state.macNoticeDone.contains(machine.id) {
+            if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !facts.hasDiskAccess, !model.state.macNoticeDone.contains(machine.id) {
                 macNotice(facts)
             }
         }
@@ -237,7 +245,7 @@ struct MachineSettingsRow: View {
                     model.cores.openDiskAccessSetting(session: model.session(machine.id))
                 }
                 Spacer()
-                Button("Done") { model.state.macNoticeDone.append(machine.id) }
+                Button("Do Not Show Again") { model.state.macNoticeDone.append(machine.id) }
             }
         }
         .padding(10)
