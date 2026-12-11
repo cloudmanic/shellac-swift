@@ -1,0 +1,9 @@
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+.swiftpm/
+.DS_Store
+.playwright/
+.playwright-cli/
+dist/

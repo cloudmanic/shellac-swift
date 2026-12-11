@@ -1,0 +1,201 @@
+//
+// UnitTests.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import XCTest
+@testable import HerdrProtocol
+@testable import HerdrTransport
+@testable import HerdrLayout
+@testable import HerdrWorktrees
+@testable import HerdrTheme
+@testable import HerdrConfig
+
+/// Tests that need no Core: wire format, layout tree edits, grouping, themes and config files.
+final class UnitTests: XCTestCase {
+    /// Frames survive being split at every possible byte boundary.
+    func testFrameParserHandlesArbitrarySplits() throws {
+        let frames = [
+            Frame(channel: 0, kind: .data, payload: Data("{\"a\":1}".utf8)),
+            Frame.resize(channel: 7, cols: 120, rows: 40),
+            Frame(channel: 7, kind: .data, payload: Data(repeating: 0x41, count: 1000)),
+            Frame(channel: 9, kindRaw: 99, payload: Data()),
+        ]
+        let wire = frames.reduce(Data()) { $0 + $1.encoded() }
+        for chunk in [1, 2, 5, 9, 10, 333, wire.count] {
+            var parser = FrameParser()
+            var out: [Frame] = []
+            var i = 0
+            while i < wire.count {
+                let end = min(i + chunk, wire.count)
+                out += try parser.feed(wire.subdata(in: i..<end))
+                i = end
+            }
+            XCTAssertEqual(out, frames, "chunk \(chunk)")
+        }
+        XCTAssertEqual(frames[1].gridSize()?.cols, 120)
+        XCTAssertEqual(frames[1].gridSize()?.rows, 40)
+        XCTAssertNil(frames[3].kind)
+    }
+
+    /// An oversized length is rejected instead of buffering forever.
+    func testFrameParserRejectsHugePayload() {
+        var bad = Data()
+        bad.appendLE(UInt32(1))
+        bad.append(0)
+        bad.appendLE(UInt32(Frame.maxPayload + 1))
+        var parser = FrameParser()
+        XCTAssertThrowsError(try parser.feed(bad))
+    }
+
+    /// Responses, errors and notifications are told apart.
+    func testRPCParsing() throws {
+        let ok = try RPCMessage.parse(Data(#"{"jsonrpc":"2.0","id":3,"result":{"x":1}}"#.utf8))
+        XCTAssertEqual(ok, .response(id: 3, result: .success(["x": 1])))
+        let err = try RPCMessage.parse(Data(#"{"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"no","data":{"kind":"conflict","hint":"h"}}}"#.utf8))
+        guard case .response(4, .failure(let e)) = err else { return XCTFail() }
+        XCTAssertEqual(e.kind, "conflict")
+        let note = try RPCMessage.parse(Data(#"{"jsonrpc":"2.0","method":"heartbeat","params":{"seq":2}}"#.utf8))
+        XCTAssertEqual(note, .notification(method: "heartbeat", params: ["seq": 2]))
+    }
+
+    /// Whole numbers are written without a fraction, which Core's integer fields require.
+    func testIntegersEncodeWithoutFraction() throws {
+        let data = try RPCRequest.encode(id: 1, method: "m", params: ["cols": 80])
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\"cols\":80"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("80.0"))
+    }
+
+    /// A real terminal record from Core decodes, including fields we do not model.
+    func testTerminalDecodes() throws {
+        let json = #"{"address":"t1","argv":["/bin/zsh","-l"],"cols":80,"created_ms":1796972328285,"cwd":"/tmp","exit_code":null,"keep":false,"labels":{"herdr-plus.pane":"abc"},"name":null,"pid":52216,"rows":24,"state":"live","status":{"state":"blocked","kind":"permission","app":"claude-code"},"title":"","turn":0,"future_field":{"x":1}}"#
+        let t = try JSONDecoder().decode(Terminal.self, from: Data(json.utf8))
+        XCTAssertEqual(t.agentState, .blocked)
+        XCTAssertEqual(t.labels?[LayoutLabels.pane], "abc")
+        XCTAssertTrue(t.isLive)
+        XCTAssertEqual(t.displayName, "zsh")
+    }
+
+    /// SSH error text is sorted into the states the UI explains.
+    func testFailureClassification() {
+        func c(_ s: String, _ code: Int32 = 255) -> ConnectFailure { .classify(TransportClose(exitCode: code, diagnostics: s)) }
+        if case .needsLogin = c("user@host: Permission denied (publickey).") {} else { XCTFail() }
+        if case .needsLogin = c("Host key verification failed.") {} else { XCTFail() }
+        if case .coreMissing = c("sh: hc: command not found", 127) {} else { XCTFail() }
+        if case .unreachable = c("ssh: Could not resolve hostname nope: nodename nor servname provided") {} else { XCTFail() }
+        if case .unreachable = c("ssh: connect to host x port 22: Operation timed out") {} else { XCTFail() }
+        if case .other = c("") {} else { XCTFail() }
+    }
+
+    /// The remote command adds Core's install folder to PATH and never asks questions.
+    func testSSHArguments() {
+        let args = TransportFactory.sshArguments(host: "box", session: "s1")
+        XCTAssertTrue(args.contains("BatchMode=yes"))
+        XCTAssertEqual(args[args.count - 2], "box")
+        XCTAssertTrue(args.last!.contains("HC_SESSION='s1' exec hc connect"))
+        XCTAssertTrue(args.last!.contains("$HOME/.local/bin"))
+    }
+
+    /// Splitting, splitting again in the same direction, and removing keep the tree tidy.
+    func testPaneTreeEdits() {
+        let a = Pane(id: "a"), b = Pane(id: "b"), c = Pane(id: "c"), d = Pane(id: "d")
+        var root = PaneNode.pane(a)
+        root = root.splitting(pane: "a", axis: .horizontal, newPane: b)
+        root = root.splitting(pane: "b", axis: .horizontal, newPane: c)
+        guard case .split(let s) = root else { return XCTFail() }
+        XCTAssertEqual(s.children.count, 3, "same-axis split joins the existing split")
+        XCTAssertEqual(s.fractions.reduce(0, +), 1, accuracy: 0.0001)
+        XCTAssertEqual(root.paneIDs, ["a", "b", "c"])
+
+        root = root.splitting(pane: "b", axis: .vertical, newPane: d)
+        XCTAssertEqual(root.paneIDs, ["a", "b", "d", "c"])
+
+        root = root.removing(pane: "d")!
+        XCTAssertEqual(root.paneIDs, ["a", "b", "c"])
+        guard case .split(let s2) = root else { return XCTFail() }
+        XCTAssertEqual(s2.children.count, 3, "a one-child split collapses into its child")
+
+        root = root.removing(pane: "a")!.removing(pane: "c")!
+        XCTAssertEqual(root, .pane(b))
+        XCTAssertNil(root.removing(pane: "b"))
+    }
+
+    /// The layout document survives a round trip through JSON.
+    func testLayoutRoundTrip() throws {
+        var space = Space(name: "Web", project: "Harbor", cwd: "/code/harbor")
+        space.tabs[0].root = space.tabs[0].root.splitting(pane: space.tabs[0].root.paneIDs[0], axis: .vertical, newPane: Pane())
+        let doc = LayoutDocument(spaces: [space])
+        let value = try JSONValue.from(doc)
+        XCTAssertEqual(try value.decode(LayoutDocument.self), doc)
+        XCTAssertEqual(doc.location(ofPane: space.paneIDs[1])?.space.id, space.id)
+    }
+
+    /// Spaces group by project across machines, worktrees nest, and order is respected.
+    func testProjectTree() {
+        var web = Space(id: "web", name: "Web", project: "Harbor", cwd: "/w")
+        web.createdMs = 1
+        var wt = Space(id: "wt", name: "fix-bug", project: "Harbor", cwd: "/wt", parentID: "web")
+        wt.createdMs = 2
+        var mobile = Space(id: "mob", name: "Mobile", project: "Harbor", cwd: "/m")
+        mobile.createdMs = 3
+        let other = Space(id: "o", name: "Site", project: "", cwd: "/s")
+        let tree = ProjectTree.build(
+            machines: [("m1", "rager", [web, wt, other]), ("m2", "cascade", [mobile])],
+            order: ["Zeta", "Harbor"], extraProjects: ["Zeta"]
+        )
+        XCTAssertEqual(tree.map(\.name), ["Zeta", "Harbor", ProjectTree.unnamedProject])
+        XCTAssertEqual(tree[1].spaces.map(\.space.name), ["Web", "Mobile"])
+        XCTAssertEqual(tree[1].spaces[0].worktrees.map(\.space.name), ["fix-bug"])
+        XCTAssertEqual(tree[1].spaces[1].machineName, "cascade")
+    }
+
+    /// Branch names become safe folder names, and unsafe branch names are refused.
+    func testWorktreeNames() {
+        XCTAssertEqual(WorktreeService.slug("feature/add login"), "feature-add-login")
+        XCTAssertEqual(WorktreeService.slug("///"), "worktree")
+        XCTAssertTrue(WorktreeService.isValidBranch("spicer/fix-123"))
+        XCTAssertFalse(WorktreeService.isValidBranch("--force"))
+        XCTAssertFalse(WorktreeService.isValidBranch("a b"))
+        XCTAssertFalse(WorktreeService.isValidBranch("a..b"))
+        XCTAssertFalse(WorktreeService.isValidBranch(""))
+    }
+
+    /// Hex colors parse with and without alpha; themes round-trip and have 16 ANSI colors.
+    func testThemes() throws {
+        XCTAssertEqual(HexColor("#ff0000").rgba.r, 1)
+        XCTAssertEqual(HexColor("#00000080").rgba.a, 128.0 / 255, accuracy: 0.001)
+        XCTAssertEqual(HexColor("#3B93FF55").rgbHex, "#3b93ff")
+        for theme in Theme.builtIn {
+            XCTAssertEqual(theme.terminal.ansi.count, 16)
+            let data = try JSONEncoder().encode(theme)
+            XCTAssertEqual(try JSONDecoder().decode(Theme.self, from: data), theme)
+        }
+        XCTAssertEqual(ThemeMode.system.resolve(systemIsDark: true).id, "dark")
+    }
+
+    /// Config files are created in subfolders, load defaults, and tolerate missing keys.
+    func testConfigStore() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hp-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ConfigStore(paths: HerdrPaths(root: root))
+        XCTAssertEqual(store.loadMachines().first?.id, "local")
+        var settings = store.loadSettings()
+        settings.terminalFontSize = 15
+        store.save(settings)
+        XCTAssertEqual(store.loadSettings().terminalFontSize, 15)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("config/settings.json").path))
+
+        try Data(#"{"themeMode":"dark"}"#.utf8).write(to: root.appendingPathComponent("config/settings.json"))
+        XCTAssertEqual(store.loadSettings().themeMode, "dark")
+        XCTAssertEqual(store.loadSettings().terminalFontSize, 13)
+
+        var state = LocalState()
+        state.projectOrder = ["A"]
+        store.save(state)
+        XCTAssertEqual(store.loadState().projectOrder, ["A"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("cache/state.json").path))
+    }
+}

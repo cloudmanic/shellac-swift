@@ -1,0 +1,198 @@
+//
+// LiveCoreTests.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import XCTest
+import HerdrProtocol
+import HerdrTransport
+@testable import HerdrSession
+
+/// Tests that talk to a real Core on this Mac, in its own session so the person's real
+/// terminals are never touched. They are skipped when Core is not installed.
+final class LiveCoreTests: XCTestCase {
+    static let session = "hpdev"
+
+    /// Builds a session bound to the test Core session.
+    @MainActor
+    func makeSession() throws -> MachineSession {
+        guard TransportFactory.localCoreBinary() != nil else { throw XCTSkip("Herdr Core is not installed") }
+        return MachineSession(id: "test") {
+            try TransportFactory.make(target: .local, session: Self.session)
+        }
+    }
+
+    /// Waits until the session reports connected, or fails the test.
+    @MainActor
+    func waitConnected(_ session: MachineSession) async throws {
+        for _ in 0..<100 {
+            if session.phase == .connected { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTFail("never connected: \(session.phase)")
+    }
+
+    /// Connects, starts a terminal, attaches, types a command and sees its output come back.
+    @MainActor
+    func testRunAttachAndType() async throws {
+        let session = try makeSession()
+        session.start()
+        try await waitConnected(session)
+        XCTAssertNotNil(session.hello)
+
+        let term = try await session.runTerminal(cwd: "/tmp", labels: ["hp.test": "1"], cols: 80, rows: 24, keep: false)
+        let stream = try await session.attach(term.address, cols: 80, rows: 24)
+        let collected = Collected()
+        stream.onEvent { event in
+            if case .data(let d) = event {
+                collected.append(d)
+                stream.acknowledge(bytes: d.count)
+            }
+        }
+        stream.send(Data("echo hp-$((6*7))-ok\n".utf8))
+        var seen = false
+        for _ in 0..<50 {
+            if collected.text.contains("hp-42-ok") { seen = true; break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertTrue(seen, "output was: \(collected.text.suffix(300))")
+        stream.close()
+        try await session.killTerminal(term.address)
+        try? await session.removeTerminal(term.address)
+        session.stop()
+    }
+
+    /// Writes a document, reads it back, and checks that a stale write is refused.
+    @MainActor
+    func testDocumentsAndExec() async throws {
+        let session = try makeSession()
+        session.start()
+        try await waitConnected(session)
+
+        let name = "hp-test-doc"
+        let before = try await session.getDocument(name)
+        let v2 = try await session.setDocument(name, value: ["hello": "world"], version: before.version)
+        let read = try await session.getDocument(name)
+        XCTAssertEqual(read.value?["hello"]?.stringValue, "world")
+        XCTAssertEqual(read.version, v2)
+        do {
+            _ = try await session.setDocument(name, value: ["x": 1], version: before.version)
+            XCTFail("stale write should fail")
+        } catch let error as RPCError {
+            XCTAssertEqual(error.kind, "conflict")
+        }
+
+        let result = try await session.exec(line: "echo exec-works")
+        XCTAssertEqual(result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines), "exec-works")
+        session.stop()
+    }
+
+    /// A machine that cannot be reached must report a failure and keep retrying, not hang.
+    @MainActor
+    func testUnreachableHostReportsFailure() async throws {
+        let session = MachineSession(id: "bad") {
+            try TransportFactory.make(target: .ssh(host: "herdr-plus-no-such-host.invalid"), session: nil)
+        }
+        session.start()
+        var failure: ConnectFailure?
+        for _ in 0..<150 {
+            if case .waiting(let f, _) = session.phase { failure = f; break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        session.stop()
+        guard case .unreachable = failure else { return XCTFail("got \(String(describing: failure))") }
+    }
+}
+
+/// Collects stream output across threads for assertions.
+final class Collected: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    /// Adds bytes.
+    func append(_ d: Data) { lock.lock(); data.append(d); lock.unlock() }
+
+    /// Everything collected so far, as text.
+    var text: String { lock.lock(); defer { lock.unlock() }; return String(decoding: data, as: UTF8.self) }
+}
+
+import HerdrLayout
+import HerdrWorktrees
+
+/// Live tests for the layout document and worktrees, in the same private Core session.
+final class LiveLayoutTests: XCTestCase {
+    /// Two stores on the same Core: a change saved by one reaches the other, and edits made
+    /// by both at once are both kept.
+    @MainActor
+    func testTwoClientsShareTheLayout() async throws {
+        guard TransportFactory.localCoreBinary() != nil else { throw XCTSkip("Herdr Core is not installed") }
+        func make(_ id: String) -> MachineSession {
+            MachineSession(id: id) { try TransportFactory.make(target: .local, session: LiveCoreTests.session) }
+        }
+        let s1 = make("a"), s2 = make("b")
+        let store1 = LayoutStore(session: s1), store2 = LayoutStore(session: s2)
+        s1.start(); s2.start()
+        for _ in 0..<100 where !(store1.loaded && store2.loaded) { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(store1.loaded && store2.loaded)
+
+        // Start from a clean document so earlier runs do not affect the counts.
+        store1.mutate { $0 = LayoutDocument() }
+        await store1.flush()
+        for _ in 0..<60 where !store2.document.spaces.isEmpty { try await Task.sleep(nanoseconds: 50_000_000) }
+
+        let one = Space(name: "One", project: "P", cwd: "/tmp")
+        let two = Space(name: "Two", project: "P", cwd: "/tmp")
+        store1.mutate { $0.spaces.append(one) }
+        store2.mutate { $0.spaces.append(two) }
+        await store1.flush()
+        await store2.flush()
+        for _ in 0..<80 where !(store1.document.spaces.count == 2 && store2.document.spaces.count == 2) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(Set(store1.document.spaces.map(\.name)), ["One", "Two"])
+        XCTAssertEqual(Set(store2.document.spaces.map(\.name)), ["One", "Two"])
+
+        store1.mutate { $0 = LayoutDocument() }
+        await store1.flush()
+        s1.stop(); s2.stop()
+    }
+
+    /// Creates a real repository, makes a worktree in the Herdr Plus folder, then removes it.
+    @MainActor
+    func testWorktreeCreateAndRemove() async throws {
+        guard TransportFactory.localCoreBinary() != nil else { throw XCTSkip("Herdr Core is not installed") }
+        let session = MachineSession(id: "wt") { try TransportFactory.make(target: .local, session: LiveCoreTests.session) }
+        session.start()
+        for _ in 0..<100 where session.phase != .connected { try await Task.sleep(nanoseconds: 50_000_000) }
+
+        let repo = FileManager.default.temporaryDirectory.appendingPathComponent("hp-repo-\(UUID().uuidString.prefix(8))").path
+        let setup = try await session.exec(line: "mkdir -p '\(repo)' && cd '\(repo)' && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init")
+        XCTAssertTrue(setup.succeeded, setup.stderrText)
+
+        let service = WorktreeService(session: session)
+        let root = await service.repoRoot(for: repo)
+        XCTAssertEqual(root.map { ($0 as NSString).resolvingSymlinksInPath }, (repo as NSString).resolvingSymlinksInPath)
+        let nonRepo = await service.repoRoot(for: "/")
+        XCTAssertNil(nonRepo)
+
+        let made = try await service.create(repoRoot: root!, branch: "feature/hp test".replacingOccurrences(of: " ", with: "-"), base: nil)
+        XCTAssertTrue(made.path.contains("/.herdr-plus/worktrees/"))
+        XCTAssertTrue(made.path.hasSuffix("/feature-hp-test"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: made.path))
+        let fromWorktree = await service.repoRoot(for: made.path)
+        XCTAssertEqual(fromWorktree, root, "a worktree resolves to the main checkout")
+
+        let dirtyBefore = await service.hasUncommittedChanges(path: made.path)
+        XCTAssertFalse(dirtyBefore)
+        try await service.remove(repoRoot: root!, path: made.path, force: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: made.path))
+        let branches = try await service.branches(repoRoot: root!)
+        XCTAssertTrue(branches.contains("feature/hp-test"), "the branch is kept")
+
+        _ = try? await session.exec(argv: ["rm", "-rf", repo, (made.path as NSString).deletingLastPathComponent])
+        session.stop()
+    }
+}

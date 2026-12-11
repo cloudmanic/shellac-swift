@@ -1,0 +1,45 @@
+name: HerdrPlus
+options:
+  bundleIdPrefix: com.cloudmanic
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  HerdrKit:
+    path: HerdrKit
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    from: "1.2.0"
+targets:
+  HerdrPlus:
+    type: application
+    platform: macOS
+    sources:
+      - App/HerdrPlus
+    dependencies:
+      - package: HerdrKit
+        product: HerdrKit
+      - package: SwiftTerm
+        product: SwiftTerm
+    info:
+      path: App/HerdrPlus/Info.plist
+      properties:
+        CFBundleDisplayName: Herdr Plus
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSHumanReadableCopyright: "Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved."
+        LSMinimumSystemVersion: "14.0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.herdrplus
+        PRODUCT_NAME: Herdr Plus
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Developer ID Application"
+        DEVELOPMENT_TEAM: AA76KHYRNV
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO

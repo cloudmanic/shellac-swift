@@ -1,0 +1,171 @@
+//
+// Config.swift
+// Herdr Plus
+//
+// Created on 2026-12-10.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import Foundation
+
+/// Where Herdr Plus keeps its files on this device. Everything is in a subfolder so the
+/// folders that are safe to put in Git stay apart from the ones that are not.
+public struct HerdrPaths: Sendable {
+    public let root: URL
+
+    /// Uses `~/.herdr-plus`, or another root for tests.
+    public init(root: URL? = nil) {
+        self.root = root ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".herdr-plus")
+    }
+
+    /// Settings a person may want in Git: no secrets, nothing device-specific.
+    public var config: URL { root.appendingPathComponent("config") }
+    /// Custom themes, also safe for Git.
+    public var themes: URL { root.appendingPathComponent("themes") }
+    /// Device-only state that can be deleted at any time.
+    public var cache: URL { root.appendingPathComponent("cache") }
+    /// Log files.
+    public var logs: URL { root.appendingPathComponent("logs") }
+
+    /// Creates the folders that do not exist yet.
+    public func ensure() {
+        for url in [config, themes, cache, logs] {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+    }
+}
+
+/// One machine the app connects to. The id is what layouts and saved state refer to, so
+/// renaming a machine or changing its host does not lose anything.
+public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    /// Nil for this Mac; otherwise the SSH host or alias.
+    public var sshHost: String?
+    /// The Core session to use there; nil for its default.
+    public var session: String?
+
+    /// Describes a machine.
+    public init(id: String = UUID().uuidString.lowercased(), name: String, sshHost: String?, session: String? = nil) {
+        self.id = id
+        self.name = name
+        self.sshHost = sshHost
+        self.session = session
+    }
+
+    /// True for the Core on this Mac.
+    public var isLocal: Bool { sshHost == nil }
+}
+
+/// The person's preferences. Unknown or missing keys fall back to defaults so a settings
+/// file from an older or newer version still loads.
+public struct Settings: Codable, Equatable, Sendable {
+    public var themeMode: String = "system"
+    public var terminalFontName: String = "SF Mono"
+    public var terminalFontSize: Double = 13
+    public var notifyWhenBlocked: Bool = true
+    public var notifyWhenDone: Bool = true
+    public var notificationSound: Bool = true
+    public var confirmCloseRunningTerminal: Bool = true
+    public var scrollbackLines: Int = 5000
+
+    /// Default settings.
+    public init() {}
+
+    /// Decodes whatever keys are present and keeps defaults for the rest.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Settings()
+        themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? d.themeMode
+        terminalFontName = try c.decodeIfPresent(String.self, forKey: .terminalFontName) ?? d.terminalFontName
+        terminalFontSize = try c.decodeIfPresent(Double.self, forKey: .terminalFontSize) ?? d.terminalFontSize
+        notifyWhenBlocked = try c.decodeIfPresent(Bool.self, forKey: .notifyWhenBlocked) ?? d.notifyWhenBlocked
+        notifyWhenDone = try c.decodeIfPresent(Bool.self, forKey: .notifyWhenDone) ?? d.notifyWhenDone
+        notificationSound = try c.decodeIfPresent(Bool.self, forKey: .notificationSound) ?? d.notificationSound
+        confirmCloseRunningTerminal = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunningTerminal) ?? d.confirmCloseRunningTerminal
+        scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? d.scrollbackLines
+    }
+}
+
+/// What this device remembers about the window: which space and tab are in front, the
+/// project order, what is collapsed. It is personal to the device, so it is not in Core.
+public struct LocalState: Codable, Equatable, Sendable {
+    public var selectedMachineID: String?
+    public var selectedSpaceID: String?
+    /// The front tab of each space, keyed by `machineID/spaceID`.
+    public var selectedTabs: [String: String] = [:]
+    /// The focused pane of each tab, keyed by tab id.
+    public var focusedPanes: [String: String] = [:]
+    public var projectOrder: [String] = []
+    /// Projects that have no spaces yet and so exist only here.
+    public var emptyProjects: [String] = []
+    public var collapsedProjects: [String] = []
+    public var sidebarWidth: Double = 250
+    /// The last agent turn the person has seen per terminal, keyed by `machineID/address`.
+    public var seenTurns: [String: Int] = [:]
+
+    /// Empty state.
+    public init() {}
+
+    /// Decodes whatever keys are present and keeps defaults for the rest.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        selectedMachineID = try c.decodeIfPresent(String.self, forKey: .selectedMachineID)
+        selectedSpaceID = try c.decodeIfPresent(String.self, forKey: .selectedSpaceID)
+        selectedTabs = try c.decodeIfPresent([String: String].self, forKey: .selectedTabs) ?? [:]
+        focusedPanes = try c.decodeIfPresent([String: String].self, forKey: .focusedPanes) ?? [:]
+        projectOrder = try c.decodeIfPresent([String].self, forKey: .projectOrder) ?? []
+        emptyProjects = try c.decodeIfPresent([String].self, forKey: .emptyProjects) ?? []
+        collapsedProjects = try c.decodeIfPresent([String].self, forKey: .collapsedProjects) ?? []
+        sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 250
+        seenTurns = try c.decodeIfPresent([String: Int].self, forKey: .seenTurns) ?? [:]
+    }
+}
+
+/// Reads and writes the app's JSON files.
+public struct ConfigStore: Sendable {
+    public let paths: HerdrPaths
+
+    /// Uses the given folders, creating them if needed.
+    public init(paths: HerdrPaths = HerdrPaths()) {
+        self.paths = paths
+        paths.ensure()
+    }
+
+    private var settingsURL: URL { paths.config.appendingPathComponent("settings.json") }
+    private var machinesURL: URL { paths.config.appendingPathComponent("machines.json") }
+    private var stateURL: URL { paths.cache.appendingPathComponent("state.json") }
+
+    /// Reads a JSON file, or nil when it is missing or unreadable.
+    private func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    /// Writes a JSON file in a stable, readable form so it diffs cleanly in Git.
+    private func write<T: Encodable>(_ value: T, to url: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(value) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    /// The saved settings, or defaults.
+    public func loadSettings() -> Settings { read(Settings.self, from: settingsURL) ?? Settings() }
+    /// Saves settings.
+    public func save(_ settings: Settings) { write(settings, to: settingsURL) }
+
+    /// The saved machines. On first run this is just this Mac.
+    public func loadMachines() -> [MachineConfig] {
+        if let machines = read([MachineConfig].self, from: machinesURL) { return machines }
+        return [MachineConfig(id: "local", name: "This Mac", sshHost: nil)]
+    }
+
+    /// Saves the machine list.
+    public func save(_ machines: [MachineConfig]) { write(machines, to: machinesURL) }
+
+    /// The saved window state, or empty state.
+    public func loadState() -> LocalState { read(LocalState.self, from: stateURL) ?? LocalState() }
+    /// Saves window state.
+    public func save(_ state: LocalState) { write(state, to: stateURL) }
+}
