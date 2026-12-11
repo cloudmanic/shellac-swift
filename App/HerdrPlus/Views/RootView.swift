@@ -112,6 +112,7 @@ struct RootView: View {
                 case .addMachine: AddMachineSheet()
                 case .newWorktree(let parent): NewWorktreeSheet(parent: parent)
                 case .textPrompt(let prompt): TextPromptSheet(prompt: prompt)
+                case .picture(let picture): PictureSheet(picture: picture)
                 }
             }
             .environmentObject(model)

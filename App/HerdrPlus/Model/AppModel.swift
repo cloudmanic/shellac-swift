@@ -18,6 +18,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case addMachine
     case newWorktree(parent: SpaceRef)
     case textPrompt(TextPrompt)
+    case picture(PicturePreview)
 
     var id: String {
         switch self {
@@ -25,8 +26,19 @@ enum ActiveSheet: Identifiable, Equatable {
         case .addMachine: return "addMachine"
         case .newWorktree(let p): return "wt-\(p.spaceID)"
         case .textPrompt(let p): return "prompt-\(p.id)"
+        case .picture(let p): return "picture-\(p.id)"
         }
     }
+}
+
+/// A picture to show large, over the window.
+struct PicturePreview: Identifiable, Equatable {
+    let id = UUID()
+    var name: String
+    var image: NSImage
+
+    /// Two previews are the same only when they are the same request.
+    static func == (a: PicturePreview, b: PicturePreview) -> Bool { a.id == b.id }
 }
 
 /// A one-field question, such as "rename this tab".
@@ -483,6 +495,11 @@ final class AppModel: ObservableObject {
             NSApp.keyWindow?.makeFirstResponder(nil)
             focusCurrentTerminal()
         }
+    }
+
+    /// Shows a picture large, over the window.
+    func preview(_ image: NSImage, name: String = "Picture") {
+        sheet = .picture(PicturePreview(name: name, image: image))
     }
 
     /// Switches the focused pane of the front tab between the terminal and the chat view.

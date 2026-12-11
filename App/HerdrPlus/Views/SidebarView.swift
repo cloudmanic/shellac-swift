@@ -9,12 +9,31 @@
 import HerdrKit
 import SwiftUI
 
+/// The tree line in front of a worktree row: down from the row above, then across to the
+/// row's name. It runs on to the next row unless this is the last worktree.
+struct TreeBranch: Shape {
+    let isLast: Bool
+
+    /// Draws the line a little past the row's edges, so the lines of rows in a list meet.
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let x = rect.minX + 8
+        path.move(to: CGPoint(x: x, y: rect.minY - 3))
+        path.addLine(to: CGPoint(x: x, y: isLast ? rect.midY : rect.maxY + 3))
+        path.move(to: CGPoint(x: x, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
 /// One space (or worktree) row in the sidebar.
 struct SpaceRow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let entry: SpaceEntry
     let isWorktree: Bool
+    /// True for the last worktree of a space, where the tree line ends.
+    var isLast = false
     @State private var hovering = false
 
     var body: some View {
@@ -22,14 +41,21 @@ struct SpaceRow: View {
         let state = model.aggregateState(machineID: entry.ref.machineID, paneIDs: entry.space.paneIDs)
         let offline = model.session(entry.ref.machineID)?.phase != .connected
         HStack(spacing: 8) {
-            Image(systemName: isWorktree ? "arrow.triangle.branch" : "square.stack.3d.up")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(SwiftUI.Color(selected ? theme.interface.accent : theme.interface.textTertiary))
-                .frame(width: 16)
+            if isWorktree {
+                // The line comes down from the space's icon and turns to this row.
+                TreeBranch(isLast: isLast)
+                    .stroke(SwiftUI.Color(theme.interface.textTertiary).opacity(0.6), lineWidth: 1)
+                    .frame(width: 20)
+            } else {
+                Image(systemName: "square.stack.3d.up")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(SwiftUI.Color(selected ? theme.interface.accent : theme.interface.textTertiary))
+                    .frame(width: 16)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.space.name)
-                    .font(.system(size: theme.metrics.uiFontSize, weight: selected ? .medium : .regular))
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+                    .font(.system(size: theme.metrics.uiFontSize - (isWorktree ? 1 : 0), weight: selected ? .medium : .regular))
+                    .foregroundStyle(SwiftUI.Color(isWorktree && !selected ? theme.interface.textSecondary : theme.interface.textPrimary))
                     .lineLimit(1)
                 // The machine is named only when there is more than one, to keep rows quiet.
                 if model.machines.count > 1, !isWorktree {
@@ -49,9 +75,10 @@ struct SpaceRow: View {
                 StatusDot(state: state)
             }
         }
-        .padding(.leading, isWorktree ? 26 : 10)
+        .padding(.leading, 10)
         .padding(.trailing, 10)
-        .frame(minHeight: theme.metrics.sidebarRowHeight + (model.machines.count > 1 && !isWorktree ? 6 : 0))
+        .frame(height: isWorktree ? theme.metrics.sidebarRowHeight - 4 : nil)
+        .frame(minHeight: isWorktree ? nil : theme.metrics.sidebarRowHeight + (model.machines.count > 1 ? 6 : 0))
         .background(
             RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius)
                 .fill(SwiftUI.Color(selected ? theme.interface.selection : theme.interface.hover).opacity(selected || hovering ? 1 : 0))
@@ -157,7 +184,7 @@ struct ProjectSection: View {
                 ForEach(project.spaces) { entry in
                     SpaceRow(entry: entry, isWorktree: false)
                     ForEach(entry.worktrees) { worktree in
-                        SpaceRow(entry: worktree, isWorktree: true)
+                        SpaceRow(entry: worktree, isWorktree: true, isLast: worktree.id == entry.worktrees.last?.id)
                     }
                 }
             }

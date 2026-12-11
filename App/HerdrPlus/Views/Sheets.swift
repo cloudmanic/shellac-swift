@@ -51,6 +51,54 @@ struct SheetFrame<Content: View>: View {
     }
 }
 
+/// Shows one picture large. The sheet is as big as the picture needs, up to most of the screen.
+struct PictureSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let picture: PicturePreview
+
+    var body: some View {
+        let size = Self.fit(picture.image.size)
+        VStack(spacing: 0) {
+            Image(nsImage: picture.image)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size.width, height: size.height)
+                .padding(14)
+            Divider()
+            HStack {
+                Text(picture.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                Spacer()
+                Button("Open in Preview") { Self.openInViewer(picture.image) }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+            // Escape closes the sheet too.
+            .background(Button("") { dismiss() }.keyboardShortcut(.cancelAction).opacity(0))
+        }
+    }
+
+    /// The size to show a picture at: its own size when it fits, else scaled down to the
+    /// room on the screen. A tiny picture is not blown up past twice its size.
+    static func fit(_ natural: CGSize) -> CGSize {
+        let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+        let room = CGSize(width: max(screen.width * 0.8, 400), height: max(screen.height * 0.75, 300))
+        guard natural.width > 0, natural.height > 0 else { return CGSize(width: 400, height: 300) }
+        // A large picture is scaled down to the room; a small one may grow, to twice its size at most.
+        let scale = min(room.width / natural.width, room.height / natural.height, max(1, min(2, 320 / natural.width)))
+        return CGSize(width: natural.width * scale, height: natural.height * scale)
+    }
+
+    /// Opens the picture in the Mac's picture viewer, from a copy in the temporary folder.
+    static func openInViewer(_ image: NSImage) {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("herdr-plus-picture-\(abs(png.hashValue)).png")
+        guard (try? png.write(to: url)) != nil else { return }
+        NSWorkspace.shared.open(url)
+    }
+}
+
 /// Asks for one line of text.
 struct TextPromptSheet: View {
     @Environment(\.dismiss) private var dismiss

@@ -140,6 +140,20 @@ final class DebugBridge {
             }
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
+        case "picture":
+            // Shows a picture file large, the way a click on a pasted picture does.
+            if let image = NSImage(contentsOfFile: arg) { model.preview(image, name: (arg as NSString).lastPathComponent) }
+        case "snapshot-sidebar":
+            // Draws the sidebar by itself, because its see-through background does not show
+            // in a window snapshot.
+            let host = NSHostingView(rootView: SidebarView().environmentObject(model).environmentObject(LicenseManager.shared).environment(\.theme, model.theme)
+                .frame(width: 250, height: 520).background(SwiftUI.Color(model.theme.interface.sidebar)))
+            host.frame = NSRect(x: 0, y: 0, width: 250, height: 520)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            }
         case "snapshot-strip":
             // Draws the sidebar's bottom strip by itself, because the sidebar's see-through
             // background does not show in a window snapshot.

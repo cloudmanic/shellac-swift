@@ -323,6 +323,9 @@ struct ChatPaneView: View {
             .frame(width: 64, height: 64)
             .clipShape(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2))
             .overlay(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2).stroke(SwiftUI.Color(theme.interface.border)))
+            .contentShape(Rectangle())
+            .onTapGesture { model.preview(attachment.image, name: attachment.name) }
+            .help("Click to see it larger")
             .overlay(alignment: .topTrailing) {
                 Button {
                     input.attachments.removeAll { $0.id == attachment.id }
@@ -566,6 +569,7 @@ struct ChatRow: View {
 
 /// A picture the person sent. A click opens it at full size.
 struct ChatPicture: View {
+    @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let image: NSImage
 
@@ -588,18 +592,12 @@ struct ChatPicture: View {
             .clipShape(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
             .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
             .onTapGesture(perform: open)
-            .help("Click to open")
+            .help("Click to see it larger")
             .accessibilityLabel("Picture")
     }
 
-    /// Opens the picture in the Mac's picture viewer, from a copy in the temporary folder.
-    private func open() {
-        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]) else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("herdr-plus-picture-\(abs(png.hashValue)).png")
-        guard (try? png.write(to: url)) != nil else { return }
-        NSWorkspace.shared.open(url)
-    }
+    /// Shows the picture large, over the window.
+    private func open() { model.preview(image) }
 }
 
 /// Something the person said.
