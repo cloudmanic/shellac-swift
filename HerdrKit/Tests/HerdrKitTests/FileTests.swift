@@ -136,4 +136,41 @@ final class FileTests: XCTestCase {
         let three = two.splitting(pane: first.id, axis: .horizontal, newPane: third, before: true)
         XCTAssertEqual(three.paneIDs, [second.id, third.id, first.id])
     }
+
+    /// The git reader against real checkouts: a branch, commits ahead and behind, a
+    /// checkout with no server, and a folder that is not a checkout.
+    func testGitProbe() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hp-git-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("plain"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let setup = """
+        cd '\(root.path)' && export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+        git init -q --bare server.git && git clone -q server.git one 2>/dev/null && cd one && git checkout -q -b main
+        git commit -q --allow-empty -m a && git push -q -u origin main 2>/dev/null && cd ..
+        git clone -q server.git two 2>/dev/null && cd two && git checkout -q main 2>/dev/null
+        git commit -q --allow-empty -m b && git commit -q --allow-empty -m c && git push -q 2>/dev/null && cd ..
+        cd one && git fetch -q && git commit -q --allow-empty -m d && cd ..
+        git init -q alone && cd alone && git checkout -q -b feature/x && git commit -q --allow-empty -m e
+        """
+        func sh(_ line: String) throws -> String {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", line]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = Pipe()
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return String(decoding: data, as: UTF8.self)
+        }
+        _ = try sh(setup)
+        let folders = ["one", "two", "alone", "plain", "missing"].map { root.appendingPathComponent($0).path }
+        let found = GitProbe.parse(try sh(GitProbe.script(folders: folders)))
+        XCTAssertEqual(found[folders[0]], GitStatus(branch: "main", ahead: 1, behind: 2))
+        XCTAssertEqual(found[folders[1]], GitStatus(branch: "main", ahead: 0, behind: 0))
+        XCTAssertEqual(found[folders[2]], GitStatus(branch: "feature/x", ahead: 0, behind: 0))
+        XCTAssertNil(found[folders[3]])
+        XCTAssertNil(found[folders[4]])
+    }
 }

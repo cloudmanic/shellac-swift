@@ -143,6 +143,7 @@ final class DebugBridge {
         case "picture":
             // Shows a picture file large, the way a click on a pasted picture does.
             if let image = NSImage(contentsOfFile: arg) { model.preview(image, name: (arg as NSString).lastPathComponent) }
+        case "git-refresh": Task { await model.refreshGit() }
         case "snapshot-sidebar":
             // Draws the sidebar by itself, because its see-through background does not show
             // in a window snapshot.

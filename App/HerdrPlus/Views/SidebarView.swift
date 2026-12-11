@@ -26,6 +26,31 @@ struct TreeBranch: Shape {
     }
 }
 
+/// How far a checkout is from its branch on the server: a down arrow with the commits to
+/// pull, and an up arrow with the commits to push. It shows nothing when they are level.
+struct GitDrift: View {
+    @Environment(\.theme) private var theme
+    let status: GitStatus
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if status.behind > 0 {
+                Text("↓\(status.behind)")
+                    .foregroundStyle(SwiftUI.Color(theme.status.blocked))
+                    .help("\(status.behind) to pull: the server has commits that are not here. Counted from the last fetch.")
+            }
+            if status.ahead > 0 {
+                Text("↑\(status.ahead)")
+                    .foregroundStyle(SwiftUI.Color(theme.status.done))
+                    .help("\(status.ahead) to push: commits here that the server does not have.")
+            }
+        }
+        .monospacedDigit()
+        .fixedSize()
+        .accessibilityLabel("\(status.behind) behind, \(status.ahead) ahead")
+    }
+}
+
 /// One space (or worktree) row in the sidebar.
 struct SpaceRow: View {
     @EnvironmentObject private var model: AppModel
@@ -40,6 +65,9 @@ struct SpaceRow: View {
         let selected = model.selection == entry.ref
         let state = model.aggregateState(machineID: entry.ref.machineID, paneIDs: entry.space.paneIDs)
         let offline = model.session(entry.ref.machineID)?.phase != .connected
+        let git = model.gitStatus(entry.ref)
+        // The machine is named only when there is more than one, to keep rows quiet.
+        let machine = model.machines.count > 1 && !isWorktree ? entry.machineName : nil
         HStack(spacing: 8) {
             if isWorktree {
                 // The line comes down from the space's icon and turns to this row.
@@ -57,15 +85,31 @@ struct SpaceRow: View {
                     .font(.system(size: theme.metrics.uiFontSize - (isWorktree ? 1 : 0), weight: selected ? .medium : .regular))
                     .foregroundStyle(SwiftUI.Color(isWorktree && !selected ? theme.interface.textSecondary : theme.interface.textPrimary))
                     .lineLimit(1)
-                // The machine is named only when there is more than one, to keep rows quiet.
-                if model.machines.count > 1, !isWorktree {
-                    Text(entry.machineName)
-                        .font(.system(size: theme.metrics.uiFontSize - 2.5))
-                        .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
-                        .lineLimit(1)
+                // A worktree's name is its branch, so only a space gets the line under its name.
+                if !isWorktree, machine != nil || git != nil {
+                    HStack(spacing: 5) {
+                        if let machine {
+                            Text(machine).lineLimit(1).layoutPriority(1)
+                        }
+                        if machine != nil, git != nil {
+                            Text("·")
+                        }
+                        if let git {
+                            Text(git.branch)
+                                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            GitDrift(status: git).layoutPriority(2)
+                        }
+                    }
+                    .font(.system(size: theme.metrics.uiFontSize - 2.5))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
                 }
             }
             Spacer(minLength: 4)
+            if isWorktree, let git {
+                GitDrift(status: git).font(.system(size: theme.metrics.uiFontSize - 2.5))
+            }
             if offline {
                 Image(systemName: "bolt.slash")
                     .font(.system(size: 9))
@@ -78,7 +122,7 @@ struct SpaceRow: View {
         .padding(.leading, 10)
         .padding(.trailing, 10)
         .frame(height: isWorktree ? theme.metrics.sidebarRowHeight - 4 : nil)
-        .frame(minHeight: isWorktree ? nil : theme.metrics.sidebarRowHeight + (model.machines.count > 1 ? 6 : 0))
+        .frame(minHeight: isWorktree ? nil : theme.metrics.sidebarRowHeight + (machine != nil || git != nil ? 6 : 0))
         .background(
             RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius)
                 .fill(SwiftUI.Color(selected ? theme.interface.selection : theme.interface.hover).opacity(selected || hovering ? 1 : 0))
@@ -464,6 +508,14 @@ struct SidebarView: View {
             MachineStrip()
         }
         .background(SwiftUI.Color(theme.interface.sidebar))
+        // Branches change in terminals, where the app does not see it, so they are read again
+        // on a short beat while the sidebar shows.
+        .task {
+            while !Task.isCancelled {
+                await model.refreshGit()
+                try? await Task.sleep(for: .seconds(8))
+            }
+        }
         .contextMenu {
             Button("New Space…") { model.sheet = .newSpace(project: nil) }
             Button("New Project…") {

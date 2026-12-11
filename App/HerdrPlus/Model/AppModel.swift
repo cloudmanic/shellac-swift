@@ -129,6 +129,8 @@ final class AppModel: ObservableObject {
     var newSpaceMachine: String?
     /// The tab the Settings window shows.
     @Published var settingsTab = "general"
+    /// The git state of each space's folder, by machine id and folder.
+    @Published var git: [String: GitStatus] = [:]
     /// The tab being dragged in the tab bar, while a drag is under way.
     @Published var tabDrag: TabDrag?
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a
@@ -1027,6 +1029,25 @@ final class AppModel: ObservableObject {
         machines.append(machine)
         config.save(machines)
         connect(machine)
+    }
+
+    /// The git state of a space's folder, or nil when the folder is not in a git checkout.
+    func gitStatus(_ ref: SpaceRef) -> GitStatus? {
+        guard let space = space(ref) else { return nil }
+        return git["\(ref.machineID)|\(space.cwd)"]
+    }
+
+    /// Reads the git state of every space again, one question per connected machine. A
+    /// machine that is offline keeps what was last known about it.
+    func refreshGit() async {
+        for machine in machines {
+            guard let session = sessions[machine.id], session.phase == .connected else { continue }
+            let folders = Array(Set((stores[machine.id]?.document.spaces ?? []).map(\.cwd).filter { !$0.isEmpty })).sorted()
+            guard let found = await GitProbe.read(folders: folders, session: session) else { continue }
+            var next = git.filter { !$0.key.hasPrefix(machine.id + "|") }
+            for (folder, status) in found { next["\(machine.id)|\(folder)"] = status }
+            if next != git { git = next }
+        }
     }
 
     /// The machines whose Herdr Core is older than the newest one.
