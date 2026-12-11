@@ -108,12 +108,16 @@ struct ChatPaneView: View {
             model.openLink(url)
             return .handled
         })
-        .onAppear { follow(pid); watchPaste() }
+        .onAppear { follow(pid); takeKeyboard(); watchPaste() }
         .task(id: terminal.currentDirectory) { await loadCommands() }
         .onChange(of: input.draft) { _, text in if text == "/" { Task { await loadCommands() } } }
         .onChange(of: composing) { _, on in if on { model.paneFocused(machineID: ref.machineID, paneID: paneID) } }
         .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
-        .onChange(of: pid) { _, new in follow(new) }
+        .onChange(of: pid) { old, new in
+            follow(new)
+            // The message box only shows once an agent is found, so it can come after the chat.
+            if old == nil, new != nil { takeKeyboard() }
+        }
         .onChange(of: terminal.agentState) { _, state in feed.interval = state == .working ? 0.5 : 1.0 }
         .onChange(of: feed.items.count) { _, _ in settlePending() }
         .onDisappear {
@@ -134,11 +138,26 @@ struct ChatPaneView: View {
         feed.follow(pid: pid)
         feed.interval = terminal.agentState == .working ? 0.5 : 1.0
         feed.start()
+    }
+
+    /// True when nothing the person chose holds the keyboard: it is with the window itself
+    /// or with a terminal, and not in another text box.
+    private var keyboardIsFree: Bool {
+        guard let holder = NSApp.keyWindow?.firstResponder ?? NSApp.mainWindow?.firstResponder else { return true }
+        return holder is NSWindow || holder is PaneTerminalView
+    }
+
+    /// Puts the keyboard in the message box when the chat comes on screen.
+    private func takeKeyboard() {
         composing = true
-        // A text box that gets the keyboard selects all of its text. With a kept draft, the
-        // next key would then replace the draft, so the caret is put at its end.
-        for wait in [0.1, 0.35] {
+        for wait in [0.1, 0.35, 0.8, 1.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                // The box cannot take the keyboard before it is in the window, and a long
+                // conversation takes a while to lay out, so the request is made again. It
+                // stops as soon as the person has put the keyboard somewhere else.
+                if !composing, model.isChat(machineID: ref.machineID, paneID: paneID), model.isCurrentPane(machineID: ref.machineID, paneID: paneID), keyboardIsFree { composing = true }
+                // A text box that gets the keyboard selects all of its text. With a kept draft, the
+                // next key would then replace the draft, so the caret is put at its end.
                 guard !input.draft.isEmpty else { return }
                 let boxes = NSApp.windows.compactMap { $0.firstResponder as? NSTextView }
                 guard let view = boxes.first(where: { $0.string == input.draft }), view.selectedRange().length == view.string.utf16.count else { return }

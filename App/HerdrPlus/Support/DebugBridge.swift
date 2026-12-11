@@ -236,6 +236,10 @@ final class DebugBridge {
                 let text = "pane=\(pane) zoomed=\(model.zoomedPane(in: tab) ?? "-") frame=\(view.frame) superview=\(view.superview?.frame ?? .zero) window=\(view.window != nil) hidden=\(view.isHiddenOrHasHiddenAncestor)"
                 try? text.write(toFile: arg, atomically: true, encoding: .utf8)
             }
+        case "responder":
+            // Writes what holds the keyboard in the main window.
+            let holder = NSApp.windows.first { $0.isVisible && $0.frame.width > 300 }?.firstResponder
+            try? String(describing: holder.map { type(of: $0) }).write(toFile: arg, atomically: true, encoding: .utf8)
         case "dump": dump(to: arg)
         case "quit": NSApp.terminate(nil)
         default: break
