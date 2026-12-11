@@ -355,7 +355,7 @@ struct ConnectionText {
                 symbol = "key"
             case .coreMissing:
                 title = "Herdr Core is not installed on \(name)"
-                detail = "Herdr Plus can install it there for you. It runs Herdr's own installer:  \(CoreInstaller.installLine)"
+                detail = "Herdr Plus installs it there by itself. If that did not work, you can run Herdr's installer on the machine:  \(CoreInstaller.installLine)"
                 symbol = "shippingbox"
             case .unreachable(let text):
                 title = "Reconnecting to \(name)…"

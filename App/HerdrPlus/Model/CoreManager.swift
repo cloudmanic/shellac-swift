@@ -29,6 +29,7 @@ final class CoreManager: ObservableObject {
     @Published private(set) var facts: [String: Facts] = [:]
 
     private var checkedAt: Date?
+    private var attempted: Set<String> = []
 
     /// Asks Herdr which version is the newest, at most once in six hours.
     func checkLatest() async {
@@ -63,19 +64,12 @@ final class CoreManager: ObservableObject {
         working[machine.id] = nil
     }
 
-    /// Installs Core on a machine that was just added, if the first connection finds none.
+    /// Installs Core on a machine that turned out to have none. It does so once per run of
+    /// the app for each machine, so an install that fails is not tried again and again.
     func installIfMissing(_ machine: MachineConfig, session: MachineSession) {
-        Task {
-            for _ in 0..<60 {
-                try? await Task.sleep(for: .milliseconds(500))
-                if session.phase == .connected { return }
-                if case .waiting(.coreMissing, _) = session.phase {
-                    await install(machine, session: session, updating: false)
-                    return
-                }
-                if case .waiting(.needsLogin, _) = session.phase { return }
-            }
-        }
+        guard !attempted.contains(machine.id) else { return }
+        attempted.insert(machine.id)
+        Task { await install(machine, session: session, updating: false) }
     }
 
     /// Learns if a connected machine is a Mac and where its Core is. It is asked once per machine.

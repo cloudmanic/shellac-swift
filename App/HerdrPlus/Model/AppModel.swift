@@ -179,6 +179,12 @@ final class AppModel: ObservableObject {
                 guard let self, let session else { return }
                 Task { await self.cores.checkLatest(); await self.cores.learn(machine.id, session: session) }
             }.store(in: &bag)
+        // A machine with no Herdr Core gets it installed without a question.
+        session.$phase.removeDuplicates()
+            .sink { [weak self, weak session] phase in
+                guard let self, let session, case .waiting(.coreMissing, _) = phase else { return }
+                self.cores.installIfMissing(machine, session: session)
+            }.store(in: &bag)
         session.notices.sink { [weak self] notice in
             Task { @MainActor in self?.handle(notice, machineID: machine.id) }
         }.store(in: &bag)
@@ -905,7 +911,6 @@ final class AppModel: ObservableObject {
         machines.append(machine)
         config.save(machines)
         connect(machine)
-        if let session = sessions[machine.id] { cores.installIfMissing(machine, session: session) }
     }
 
     /// The machines whose Herdr Core is older than the newest one.
