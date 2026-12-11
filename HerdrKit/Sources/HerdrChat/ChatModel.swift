@@ -21,6 +21,8 @@ public struct ToolCall: Equatable, Sendable {
     public var added: String?
     /// What the tool returned. Nil while it is still running.
     public var result: String?
+    /// The pictures the tool returned, such as a picture file it read.
+    public var images: [ChatImage] = []
     public var failed: Bool
 
     /// Builds a tool call that has not returned yet.

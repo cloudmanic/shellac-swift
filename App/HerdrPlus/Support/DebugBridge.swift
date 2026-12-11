@@ -139,6 +139,19 @@ final class DebugBridge {
                 with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9
             ) { NSApp.sendEvent(event) }
+        case "files": model.toggleFilePanel()
+        case "files-find": model.findFile()
+        case "files-query": model.files.query = arg
+        case "files-toggle": if let root = model.files.root { model.files.toggle(root + "/" + arg) }
+        case "files-open": if let root = model.files.root { model.files.openFile(root + "/" + arg) }
+        case "files-open-result": model.files.openMarkedResult()
+        case "files-large": model.files.fullScreen.toggle()
+        case "files-close": model.files.closeFile()
+        case "focus-pane":
+            // Moves the focus to the pane at this place in the front tab, the way a click does.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let index = Int(arg), tab.root.paneIDs.indices.contains(index) {
+                model.paneFocused(machineID: ref.machineID, paneID: tab.root.paneIDs[index])
+            }
         case "chat-draft":
             // Puts text in the chat box of the focused pane, as if the person typed it.
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
@@ -200,6 +213,8 @@ final class DebugBridge {
                 }
             }
         }
+        let files = model.files
+        out += "files visible=\(model.state.filePanelVisible) root=\(files.root ?? "-") rows=\(files.rows.map { String(repeating: ">", count: $0.depth) + $0.name }.joined(separator: ",")) results=\(files.results.prefix(5).joined(separator: ",")) open=\(files.open?.path ?? "-") large=\(files.fullScreen) loaded=\(files.loaded)\n"
         out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"
         if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
             let on = model.isChat(machineID: ref.machineID, paneID: pane)
@@ -207,6 +222,7 @@ final class DebugBridge {
             if on, let feed = model.chatFeed(machineID: ref.machineID, paneID: pane) {
                 out += " phase=\(feed.phase) items=\(feed.items.count)\n"
                 // The last entries, so a test can check what the chat shows without a picture.
+                for item in feed.items { if case .tool(let call) = item.kind, !call.images.isEmpty { out += "  chat-tool-pictures \(call.name) \(call.images.map { "\($0.mediaType):\($0.data.count)" }.joined(separator: ",")) result=[\(call.result ?? "nil")]\n" } }
                 for item in feed.items.suffix(6) { out += "  chat-item \(String(describing: item.kind).prefix(140).replacingOccurrences(of: "\n", with: " "))\n" }
             } else {
                 out += "\n"

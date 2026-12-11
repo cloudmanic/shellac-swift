@@ -93,6 +93,8 @@ final class AppModel: ObservableObject {
     /// Panes that show the chat view in place of the terminal. Kept only while the app runs.
     @Published private(set) var chatPanes: Set<String> = []
     /// The conversation reader of each pane that has shown the chat view.
+    /// The files of the focused terminal's folder, for the panel on the right.
+    let files = FilePanel()
     private var chatFeeds: [String: ChatFeed] = [:]
     /// What is typed in each pane's chat box. Kept here so a draft outlives its view.
     private var chatComposers: [String: ChatComposer] = [:]
@@ -436,6 +438,48 @@ final class AppModel: ObservableObject {
         let made = ChatFeed(session: session)
         chatFeeds[key] = made
         return made
+    }
+
+    // MARK: - File panel
+
+    /// The folder the file panel shows: where the focused terminal of the front tab is.
+    /// A pane with no terminal shows its space's folder.
+    var fileTarget: (machineID: String, folder: String)? {
+        guard let ref = selection, let space = space(ref) else { return nil }
+        let pane = selectedTab(in: ref).flatMap { focusedPane(in: $0) }
+        let folder = pane.flatMap { terminal(machineID: ref.machineID, paneID: $0)?.currentDirectory } ?? space.cwd
+        return folder.isEmpty ? nil : (ref.machineID, folder)
+    }
+
+    /// Shows or hides the file panel.
+    func toggleFilePanel() {
+        state.filePanelVisible.toggle()
+        if !state.filePanelVisible {
+            files.fullScreen = false
+            focusCurrentPane()
+        }
+    }
+
+    /// Shows the file panel's list and puts the keyboard in its search box.
+    func findFile() {
+        guard selection != nil else { return }
+        state.filePanelVisible = true
+        files.closeFile()
+        // The box does not exist until the panel is drawn.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.files.focusSearch() }
+    }
+
+    /// Gives the file viewer the theme's colors and the terminal's font.
+    func styleFiles() {
+        files.setStyle(CodeStyle(theme: theme, fontName: settings.terminalFontName, fontSize: settings.terminalFontSize))
+    }
+
+    /// Gives the keyboard back to the focused pane of the front tab.
+    func focusCurrentPane() {
+        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+        if isChat(machineID: ref.machineID, paneID: pane) { return }
+        let view = controller(machineID: ref.machineID, paneID: pane).view
+        view.window?.makeFirstResponder(view)
     }
 
     /// The chat box state of a pane, made on first use.

@@ -230,6 +230,9 @@ How it works:
 - A message typed in the chat is pasted into the agent through the terminal's own stream and sent with Return, which is the same as typing it in the terminal. Core's `terminal.send` is not used, because it waits up to a minute when someone typed in the terminal a moment before. The stop button uses `terminal.interrupt`.
 - When the agent asks a permission question, the chat shows a banner with a button that opens the terminal.
 - A picture can be pasted (`⌘V`) or dropped into the chat box. On send, the app copies it to the agent's machine (`terminal.put`) and pastes its path into the agent alone, which is how Claude Code attaches a picture. The picture then shows in the chat from the conversation file, so it also shows on other devices.
+- The chat sits in a centered column. A setting, and ⇧⌘F, let it use the full width of its pane.
+- A picture that a tool returned shows inside the tool's card when the card is open.
+- The file panel (⇧⌘E) is on the right of the window. It shows the folder of the focused terminal and follows `cd` and a change of pane. A click on a file shows it read-only with line numbers and syntax colors (highlight.js, colors from the theme). A button makes the file large, over the panes. The box at the top, also ⌘P, finds a file by name. Folders are listed and files are read through Core, so the panel works the same on a remote machine.
 - Typing `/` in the chat box shows a list of slash commands. The list holds Claude Code's own commands and the command, skill and plugin files found on the agent's machine. The arrows move the mark, Tab completes the name, Return runs the command, Escape closes the list. A command is sent as text, the same as typing it in the terminal. When a command opens a screen or asks a question in the terminal, the pane shows the terminal.
 - In an empty chat box, the Up and Down arrows go through the messages the person sent, as in the agent's terminal.
 

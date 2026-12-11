@@ -87,7 +87,7 @@ struct ChatPaneView: View {
 
     /// The widest the conversation gets. The full pane by default; a person can choose a
     /// narrow column in the middle, which keeps lines short in a wide pane.
-    private var column: CGFloat { model.settings.chatCenteredColumn ? 780 : .infinity }
+    private var column: CGFloat { model.settings.chatFullWidth ? .infinity : 780 }
 
     var body: some View {
         let pid = model.claudeProcess(in: terminal)
@@ -335,7 +335,9 @@ struct ChatPaneView: View {
     private func watchPaste() {
         guard pasteMonitor == nil else { return }
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Keys for the file panel's search box and file viewer are not the chat's keys.
             guard let window = event.window, window.firstResponder is NSText, window.attachedSheet == nil,
+                  !(window.firstResponder is CodeTextView), !model.files.searchHasKeyboard,
                   model.isCurrentPane(machineID: ref.machineID, paneID: paneID),
                   model.isChat(machineID: ref.machineID, paneID: paneID) else { return event }
             if menuKey(event) { return nil }
@@ -634,6 +636,9 @@ struct ToolCard: View {
                     if let result = call.result, !result.isEmpty {
                         ScrollView { codeBlock(result, tint: call.failed ? theme.status.error : nil) }.frame(maxHeight: 260)
                     }
+                    ForEach(call.images, id: \.id) { picture in
+                        if let image = ChatPicture.decoded(picture) { ChatPicture(image: image) }
+                    }
                 }
                 .padding([.horizontal, .bottom], 10)
             }
@@ -647,7 +652,7 @@ struct ToolCard: View {
 
     /// True when there is more to show than the one line.
     private var hasBody: Bool {
-        !call.detail.isEmpty || !(call.removed ?? "").isEmpty || !(call.added ?? "").isEmpty || !(call.result ?? "").isEmpty
+        !call.detail.isEmpty || !(call.removed ?? "").isEmpty || !(call.added ?? "").isEmpty || !(call.result ?? "").isEmpty || !call.images.isEmpty
     }
 
     /// A picture for the kind of tool.

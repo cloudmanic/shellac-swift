@@ -110,6 +110,8 @@ struct AppCommands: Commands {
             Button(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat") { model.toggleChat() }
                 .keyboardShortcut("/")
                 .disabled(model.selection == nil)
+            Button(model.settings.chatFullWidth ? "Chat in a Centered Column" : "Chat at Full Width") { model.settings.chatFullWidth.toggle() }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
             Divider()
             Button("Next Terminal") { model.focusAdjacentPane(forward: true) }
                 .keyboardShortcut("]")
@@ -129,6 +131,12 @@ struct AppCommands: Commands {
         CommandGroup(after: .toolbar) {
             Button("Command Palette") { model.paletteVisible.toggle() }
                 .keyboardShortcut("k")
+            Button(model.state.filePanelVisible ? "Hide Files" : "Show Files") { model.toggleFilePanel() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(model.selection == nil)
+            Button("Find File…") { model.findFile() }
+                .keyboardShortcut("p")
+                .disabled(model.selection == nil)
             Button("Agents") { model.inboxVisible.toggle() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
             Button("Bigger Text") { model.settings.terminalFontSize = min(model.settings.terminalFontSize + 1, 28) }

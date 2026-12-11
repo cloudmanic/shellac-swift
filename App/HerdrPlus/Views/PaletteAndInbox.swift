@@ -29,6 +29,9 @@ extension AppModel {
                 PaletteItem(title: "Split Right", symbol: "rectangle.split.2x1", shortcut: "⌘D") { self.splitFocusedPane(axis: .horizontal) },
                 PaletteItem(title: "Split Down", symbol: "rectangle.split.1x2", shortcut: "⇧⌘D") { self.splitFocusedPane(axis: .vertical) },
                 PaletteItem(title: "Close Terminal", symbol: "xmark.rectangle", shortcut: "⌘W") { self.closeFocusedPane() },
+                PaletteItem(title: self.state.filePanelVisible ? "Hide Files" : "Show Files", symbol: "sidebar.right", shortcut: "⇧⌘E") { self.toggleFilePanel() },
+                PaletteItem(title: "Find File…", symbol: "magnifyingglass", shortcut: "⌘P") { self.findFile() },
+                PaletteItem(title: self.settings.chatFullWidth ? "Chat in a Centered Column" : "Chat at Full Width", symbol: "arrow.left.and.right", shortcut: "⇧⌘F") { self.settings.chatFullWidth.toggle() },
                 PaletteItem(title: "New Worktree…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N") { self.sheet = .newWorktree(parent: ref) },
             ]
         }

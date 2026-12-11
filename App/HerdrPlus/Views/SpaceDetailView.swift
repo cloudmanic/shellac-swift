@@ -372,17 +372,40 @@ struct SpaceDetailView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let ref: SpaceRef
+    @ObservedObject var files: FilePanel
+    @State private var liveWidth: Double?
 
     var body: some View {
         if let space = model.space(ref), let tab = model.selectedTab(in: ref) {
-            VStack(spacing: 0) {
-                TabBarView(ref: ref, space: space, selectedTabID: tab.id)
-                PaneTreeView(ref: ref, tab: tab, node: tab.root)
-                    .id(tab.id)
-                    .overlay(alignment: .top) { ConnectionBanner(machineID: ref.machineID) }
-                    .animation(.easeOut(duration: 0.2), value: model.session(ref.machineID)?.phase)
+            let showFiles = model.state.filePanelVisible
+            Group {
+                if showFiles, files.fullScreen, files.open != nil {
+                    // The panes are taken out while a file is large, because a terminal is an
+                    // AppKit view and would take the mouse from a file drawn over it.
+                    FileViewer(panel: files)
+                } else {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            TabBarView(ref: ref, space: space, selectedTabID: tab.id)
+                            PaneTreeView(ref: ref, tab: tab, node: tab.root)
+                                .id(tab.id)
+                                .overlay(alignment: .top) { ConnectionBanner(machineID: ref.machineID) }
+                                .animation(.easeOut(duration: 0.2), value: model.session(ref.machineID)?.phase)
+                        }
+                        .frame(minWidth: 260)
+                        .layoutPriority(1)
+                        if showFiles {
+                            FilePanelDivider(liveWidth: $liveWidth)
+                            FilePanelView(panel: files)
+                                .frame(width: FilePanelDivider.clamp(liveWidth ?? model.state.filePanelWidth))
+                        }
+                    }
+                }
             }
             .background(SwiftUI.Color(theme.terminal.background))
+            .onChange(of: model.settings.terminalFontSize, initial: true) { _, _ in model.styleFiles() }
+            .onChange(of: model.settings.terminalFontName) { _, _ in model.styleFiles() }
+            .onChange(of: theme.id) { _, _ in model.styleFiles() }
         }
     }
 }

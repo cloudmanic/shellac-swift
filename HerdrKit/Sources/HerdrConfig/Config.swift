@@ -76,9 +76,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var confirmCloseRunningTerminal: Bool = true
     public var scrollbackLines: Int = 5000
     public var offerCrashReports: Bool = true
-    /// True to keep the chat in a narrow column in the middle of its pane. False to let it
-    /// use the pane's full width.
-    public var chatCenteredColumn: Bool = false
+    /// True to let the chat use the full width of its pane. False to keep it in a narrow
+    /// column in the middle.
+    public var chatFullWidth: Bool = false
 
     /// Default settings.
     public init() {}
@@ -96,7 +96,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         confirmCloseRunningTerminal = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunningTerminal) ?? d.confirmCloseRunningTerminal
         scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? d.scrollbackLines
         offerCrashReports = try c.decodeIfPresent(Bool.self, forKey: .offerCrashReports) ?? d.offerCrashReports
-        chatCenteredColumn = try c.decodeIfPresent(Bool.self, forKey: .chatCenteredColumn) ?? d.chatCenteredColumn
+        chatFullWidth = try c.decodeIfPresent(Bool.self, forKey: .chatFullWidth) ?? d.chatFullWidth
     }
 }
 
@@ -118,6 +118,9 @@ public struct LocalState: Codable, Equatable, Sendable {
     public var seenTurns: [String: Int] = [:]
     /// When crash reports were last looked for, in seconds since 1970. Older reports are not offered again.
     public var lastCrashCheck: Double?
+    /// True while the file panel shows on the right of the window.
+    public var filePanelVisible: Bool = false
+    public var filePanelWidth: Double = 300
 
     /// Empty state.
     public init() {}
@@ -135,6 +138,8 @@ public struct LocalState: Codable, Equatable, Sendable {
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 250
         seenTurns = try c.decodeIfPresent([String: Int].self, forKey: .seenTurns) ?? [:]
         lastCrashCheck = try c.decodeIfPresent(Double.self, forKey: .lastCrashCheck)
+        filePanelVisible = try c.decodeIfPresent(Bool.self, forKey: .filePanelVisible) ?? false
+        filePanelWidth = try c.decodeIfPresent(Double.self, forKey: .filePanelWidth) ?? 300
     }
 }
 

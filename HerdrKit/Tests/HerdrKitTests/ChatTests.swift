@@ -150,6 +150,21 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(try read(conversation: nil, offset: 0)?.session, "conv-2")
     }
 
+    /// A picture a tool returned is kept as a picture, not as a word in its place.
+    func testToolResultPictures() {
+        let rows = [
+            #"{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Read","input":{"file_path":"/tmp/shot.png"}}]}}"#,
+            #"{"type":"user","uuid":"u1","message":{"role":"user","content":[{"tool_use_id":"t9","type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}}]}]}}"#,
+        ]
+        var transcript = ClaudeTranscript()
+        transcript.ingest(text: rows.joined(separator: "\n"))
+        guard case .tool(let call)? = transcript.items.first?.kind else { return XCTFail("no tool entry") }
+        XCTAssertEqual(call.images.count, 1)
+        XCTAssertEqual(call.images.first?.data, Data("hello".utf8))
+        XCTAssertEqual(call.result, "")
+        XCTAssertEqual(ClaudeTranscript.resultText(.array([.object(["type": .string("image")])])), "[Image]")
+    }
+
     /// Command and skill files become commands, with the name from the file's place and the
     /// description from the top of the file.
     func testCommandFilesAreRead() {

@@ -96,7 +96,7 @@ struct TerminalSettings: View {
                 Text("Scrollback applies to terminals opened from now on.")
             }
             Section("Chat View") {
-                Toggle("Keep the chat in a centered column", isOn: $model.settings.chatCenteredColumn)
+                Toggle("Let the chat use the full width  (⇧⌘F)", isOn: $model.settings.chatFullWidth)
             }
         }
         .formStyle(.grouped)

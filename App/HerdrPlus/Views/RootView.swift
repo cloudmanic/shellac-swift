@@ -80,7 +80,7 @@ struct RootView: View {
         } detail: {
             Group {
                 if let ref = model.selection {
-                    SpaceDetailView(ref: ref)
+                    SpaceDetailView(ref: ref, files: model.files)
                 } else {
                     WelcomeView()
                 }
@@ -176,6 +176,15 @@ struct RootView: View {
             .popover(isPresented: $model.inboxVisible, arrowEdge: .bottom) {
                 InboxView().environmentObject(model).environment(\.theme, model.theme)
             }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                model.toggleFilePanel()
+            } label: {
+                Label("Files", systemImage: "sidebar.right")
+            }
+            .help(model.state.filePanelVisible ? "Hide Files  ⇧⌘E" : "Show Files  ⇧⌘E")
+            .disabled(model.selection == nil)
         }
         ToolbarItem(placement: .primaryAction) {
             Button {

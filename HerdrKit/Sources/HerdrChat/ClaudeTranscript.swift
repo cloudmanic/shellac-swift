@@ -81,7 +81,8 @@ public struct ClaudeTranscript: TranscriptReader {
             case "tool_result":
                 guard let toolID = block["tool_use_id"]?.stringValue, let index = toolIndex[toolID],
                       case .tool(var call) = items[index].kind else { continue }
-                call.result = Self.cut(Self.resultText(block["content"]))
+                call.images = Self.resultImages(block["content"], id: toolID)
+                call.result = Self.cut(Self.resultText(block["content"], namesPictures: call.images.isEmpty))
                 call.failed = block["is_error"]?.boolValue == true
                 items[index].kind = .tool(call)
             default:
@@ -146,14 +147,26 @@ public struct ClaudeTranscript: TranscriptReader {
     }
 
     /// The text of a tool's result, which is either plain text or a list of parts.
-    static func resultText(_ content: JSONValue?) -> String {
+    /// `namesPictures` puts a word in place of each picture, for when the pictures
+    /// themselves cannot be shown.
+    static func resultText(_ content: JSONValue?, namesPictures: Bool = true) -> String {
         guard let content else { return "" }
         if let text = content.stringValue { return text }
         let parts = content.arrayValue ?? []
         return parts.map { part -> String in
             if let text = part["text"]?.stringValue { return text }
-            return part["type"]?.stringValue == "image" ? "[Image]" : ""
-        }.joined(separator: "\n")
+            return namesPictures && part["type"]?.stringValue == "image" ? "[Image]" : ""
+        }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// The pictures in a tool's result.
+    static func resultImages(_ content: JSONValue?, id: String) -> [ChatImage] {
+        let parts = content?.arrayValue ?? []
+        return parts.enumerated().compactMap { index, part in
+            guard part["type"]?.stringValue == "image", let text = part["source"]?["data"]?.stringValue,
+                  let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters), !data.isEmpty else { return nil }
+            return ChatImage(id: "\(id)-\(index)", data: data, mediaType: part["source"]?["media_type"]?.stringValue ?? "image/png")
+        }
     }
 
     // MARK: - Text helpers

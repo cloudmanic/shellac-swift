@@ -10,6 +10,7 @@
 @_exported import HerdrConfig
 @_exported import HerdrLayout
 @_exported import HerdrChat
+@_exported import HerdrFiles
 @_exported import HerdrProtocol
 @_exported import HerdrSession
 @_exported import HerdrTheme
