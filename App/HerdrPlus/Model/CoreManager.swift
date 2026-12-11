@@ -81,8 +81,8 @@ final class CoreManager: ObservableObject {
         if let known = facts[machineID], !known.isMac || known.hasDiskAccess { return }
         guard session.phase == .connected else { return }
         // Only a program with Full Disk Access can list this folder, and macOS does not
-        // ask the person anything when it says no.
-        let line = "uname -s; PATH=\"$HOME/.local/bin:$PATH\" command -v herdr-core || command -v hc || echo; ls \"$HOME/Library/Application Support/com.apple.TCC\" >/dev/null 2>&1 && echo HPFDA"
+        // ask the person anything when it says no. Every Mac has the folder.
+        let line = "uname -s; PATH=\"$HOME/.local/bin:$PATH\" command -v herdr-core || command -v hc || echo; ls '/Library/Application Support/com.apple.TCC' >/dev/null 2>&1 && echo HPFDA"
         guard let result = try? await session.exec(line: line, timeout: 10) else { return }
         let lines = result.stdoutText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard let system = lines.first, !system.isEmpty else { return }
