@@ -26,6 +26,12 @@ public final class LayoutStore: ObservableObject {
     private var cancellable: AnyCancellable?
     /// Changes are saved one at a time, in order, so each save sees the version the one before produced.
     private var saveChain: Task<Void, Never>?
+    /// Changes made here that Core has not confirmed yet, oldest first. A copy read from Core
+    /// must not replace the document while any exist, or it would erase them.
+    private var pending: [(id: Int, change: (inout LayoutDocument) -> Void)] = []
+    private var nextChangeID = 0
+    /// A read was skipped because changes were waiting, so one is owed when they are saved.
+    private var reloadOwed = false
 
     /// Binds a store to a machine and starts following its connection and document events.
     public init(session: MachineSession) {
@@ -53,6 +59,8 @@ public final class LayoutStore: ObservableObject {
         do {
             let result = try await session.getDocument(layoutDocumentName)
             if loaded, result.version <= version { return }
+            // The waiting saves meet the newer copy as a conflict and merge with it there.
+            if loaded, !pending.isEmpty { reloadOwed = true; return }
             version = result.version
             if let value = result.value, !value.isNull {
                 document = try value.decode(LayoutDocument.self)
@@ -70,11 +78,30 @@ public final class LayoutStore: ObservableObject {
     /// copy is read and the same change is applied to it, so neither client's edit is lost.
     public func mutate(_ change: @escaping (inout LayoutDocument) -> Void) {
         change(&document)
+        nextChangeID += 1
+        let id = nextChangeID
+        pending.append((id, change))
         let previous = saveChain
         saveChain = Task { [weak self] in
             await previous?.value
-            await self?.save(applying: change)
+            await self?.save()
+            await self?.finish(id)
         }
+    }
+
+    /// Forgets a change once its save is over, and does the read that was put off for it.
+    private func finish(_ id: Int) async {
+        pending.removeAll { $0.id == id }
+        guard pending.isEmpty, reloadOwed else { return }
+        reloadOwed = false
+        await load()
+    }
+
+    /// A copy from Core with every unconfirmed local change applied on top of it.
+    private func applyingPending(to latest: LayoutDocument) -> LayoutDocument {
+        var merged = latest
+        for item in pending { item.change(&merged) }
+        return merged
     }
 
     /// Waits until every queued save has finished. Used before closing and in tests.
@@ -83,7 +110,7 @@ public final class LayoutStore: ObservableObject {
     }
 
     /// Writes the document, retrying on a version conflict.
-    private func save(applying change: (inout LayoutDocument) -> Void) async {
+    private func save() async {
         for _ in 0..<6 {
             do {
                 let value = try JSONValue.from(document)
@@ -94,9 +121,8 @@ public final class LayoutStore: ObservableObject {
                 do {
                     let latest = try await session.getDocument(layoutDocumentName)
                     version = latest.version
-                    var merged = (try? latest.value?.decode(LayoutDocument.self)) ?? LayoutDocument()
-                    change(&merged)
-                    document = merged
+                    let remote = (try? latest.value?.decode(LayoutDocument.self)) ?? LayoutDocument()
+                    document = applyingPending(to: remote)
                 } catch {
                     lastError = "\(error)"
                     return

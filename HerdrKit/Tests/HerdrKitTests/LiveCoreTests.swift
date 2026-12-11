@@ -160,6 +160,47 @@ final class LiveLayoutTests: XCTestCase {
         s1.stop(); s2.stop()
     }
 
+    /// A rename made while another client keeps saving its own changes is still there at the
+    /// end, on both clients.
+    @MainActor
+    func testRenameSurvivesAnotherClientsWrites() async throws {
+        guard TransportFactory.localCoreBinary() != nil else { throw XCTSkip("Herdr Core is not installed") }
+        func make(_ id: String) -> MachineSession {
+            MachineSession(id: id) { try TransportFactory.make(target: .local, session: LiveCoreTests.session) }
+        }
+        let s1 = make("a"), s2 = make("b")
+        let store1 = LayoutStore(session: s1), store2 = LayoutStore(session: s2)
+        s1.start(); s2.start()
+        for _ in 0..<100 where !(store1.loaded && store2.loaded) { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(store1.loaded && store2.loaded)
+
+        let space = Space(name: "S", project: "P", cwd: "/tmp")
+        let tabID = space.tabs[0].id
+        store1.mutate { $0 = LayoutDocument(); $0.spaces.append(space) }
+        await store1.flush()
+        for _ in 0..<80 where store2.document.spaces.count != 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+
+        for round in 0..<25 {
+            let name = "Name \(round)"
+            // The other client is busy, and this client makes two changes close together.
+            store2.mutate { $0.updateSpace(space.id) { $0.cwd = "/tmp/\(round)" } }
+            store2.mutate { $0.updateSpace(space.id) { $0.project = "P\(round)" } }
+            try await Task.sleep(nanoseconds: UInt64(round % 5) * 2_000_000)
+            store1.mutate { $0.updateSpace(space.id) { $0.name = "Space \(round)" } }
+            store1.mutate { $0.updateTab(space: space.id, tab: tabID) { $0.name = name } }
+            await store1.flush()
+            await store2.flush()
+            for _ in 0..<80 where store2.document.spaces.first?.tabs.first?.name != name { try await Task.sleep(nanoseconds: 25_000_000) }
+            XCTAssertEqual(store1.document.spaces.first?.tabs.first?.name, name)
+            XCTAssertEqual(store2.document.spaces.first?.tabs.first?.name, name)
+            XCTAssertEqual(store1.document.spaces.first?.name, "Space \(round)")
+        }
+
+        store1.mutate { $0 = LayoutDocument() }
+        await store1.flush()
+        s1.stop(); s2.stop()
+    }
+
     /// Creates a real repository, makes a worktree in the Herdr Plus folder, then removes it.
     @MainActor
     func testWorktreeCreateAndRemove() async throws {
