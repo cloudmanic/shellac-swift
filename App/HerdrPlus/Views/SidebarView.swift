@@ -8,6 +8,7 @@
 
 import HerdrKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The tree line in front of a worktree row: down from the row above, then across to the
 /// row's name. It runs on to the next row unless this is the last worktree.
@@ -59,7 +60,10 @@ struct SpaceRow: View {
     let isWorktree: Bool
     /// True for the last worktree of a space, where the tree line ends.
     var isLast = false
+    /// The edge where a dragged item would land, when it would land beside this row.
+    var landing: VerticalEdge?
     @State private var hovering = false
+    @State private var height: CGFloat = 0
 
     var body: some View {
         let selected = model.selection == entry.ref
@@ -128,8 +132,11 @@ struct SpaceRow: View {
                 .fill(SwiftUI.Color(selected ? theme.interface.selection : theme.interface.hover).opacity(selected || hovering ? 1 : 0))
         )
         .contentShape(Rectangle())
+        .overlay(alignment: landing == .top ? .top : .bottom) { if landing != nil { LandingLine() } }
+        .background(GeometryReader { box in SwiftUI.Color.clear.onAppear { height = box.size.height }.onChange(of: box.size.height) { height = $1 } })
         .onHover { hovering = $0 }
         .onTapGesture { model.select(entry.ref) }
+        .sidebarItem(.space(entry.ref), height: height, model: model)
         .contextMenu { menu }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -163,6 +170,64 @@ struct SpaceRow: View {
     }
 }
 
+/// The line that shows where a dragged project or space will land. It sits in the gap
+/// between two rows, so it belongs to neither.
+struct LandingLine: View {
+    @Environment(\.theme) private var theme
+    var body: some View {
+        Capsule()
+            .fill(SwiftUI.Color(theme.interface.accent))
+            .frame(height: 2)
+            .padding(.horizontal, 6)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Reads the pointer during a sidebar drag for one row, and performs the drop.
+struct SidebarDropDelegate: DropDelegate {
+    /// Marks a drag that started in the sidebar, so a file dragged in from outside is not
+    /// taken for one.
+    static let marker = "herdr-plus-sidebar-item"
+
+    let item: SidebarItem
+    let height: CGFloat
+    let model: AppModel
+
+    /// Only a drag that started in the sidebar can land here.
+    func validateDrop(info: DropInfo) -> Bool {
+        model.sidebarDrag != nil && info.itemProviders(for: [.data]).contains { $0.suggestedName == Self.marker }
+    }
+
+    /// Tells the model which half of the row the pointer is in.
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        model.hoverSidebar(item, upperHalf: info.location.y < height / 2)
+        return DropProposal(operation: model.sidebarDrop == nil ? .forbidden : .move)
+    }
+
+    /// The pointer came over the row.
+    func dropEntered(info: DropInfo) { model.hoverSidebar(item, upperHalf: info.location.y < height / 2) }
+
+    /// The pointer left the row.
+    func dropExited(info: DropInfo) { model.leaveSidebar(item) }
+
+    /// The item was let go over the row.
+    func performDrop(info: DropInfo) -> Bool { model.dropSidebarItem() }
+}
+
+extension View {
+    /// Makes a sidebar row something that can be dragged, and a place to drop on.
+    func sidebarItem(_ item: SidebarItem, height: CGFloat, model: AppModel) -> some View {
+        onDrag {
+            model.sidebarDrag = item
+            // The drag carries no text, so a terminal or a text box does not take it.
+            let provider = NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.data.identifier)
+            provider.suggestedName = SidebarDropDelegate.marker
+            return provider
+        }
+        .onDrop(of: [.data], delegate: SidebarDropDelegate(item: item, height: height, model: model))
+    }
+}
+
 /// A project heading with its spaces under it.
 struct ProjectSection: View {
     @EnvironmentObject private var model: AppModel
@@ -170,8 +235,19 @@ struct ProjectSection: View {
     let project: ProjectEntry
     @State private var hovering = false
 
+    /// The edge of a space's row where the dragged item would land, if it lands beside it.
+    /// "After" a space with worktrees means under its last worktree.
+    private func landing(row: SpaceEntry, under space: SpaceEntry) -> VerticalEdge? {
+        guard let drop = model.sidebarDrop, case .space(let target) = drop.target else { return nil }
+        if target == row.ref, row.ref != space.ref || !drop.after || space.worktrees.isEmpty { return drop.after ? .bottom : .top }
+        return target == space.ref && drop.after && row.ref == space.worktrees.last?.ref ? .bottom : nil
+    }
+
     var body: some View {
         let collapsed = model.state.collapsedProjects.contains(project.name)
+        let drop = model.sidebarDrop?.target == .project(project.name) ? model.sidebarDrop : nil
+        // A project lands above or below this whole project; a space lands under the heading.
+        let draggingProject = { if case .project = model.sidebarDrag { return true }; return false }()
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right")
@@ -196,12 +272,8 @@ struct ProjectSection: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { model.toggleCollapsed(project.name) } }
-            .draggable("project:" + project.name)
-            .dropDestination(for: String.self) { items, _ in
-                guard let item = items.first, item.hasPrefix("project:") else { return false }
-                model.moveProject(String(item.dropFirst(8)), before: project.name)
-                return true
-            }
+            .overlay(alignment: .bottom) { if drop != nil, !draggingProject { LandingLine() } }
+            .sidebarItem(.project(project.name), height: 26, model: model)
             .contextMenu {
                 Button("New Space…") { model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name) }
                 if project.name != ProjectTree.unnamedProject {
@@ -226,13 +298,14 @@ struct ProjectSection: View {
                         .frame(height: 24)
                 }
                 ForEach(project.spaces) { entry in
-                    SpaceRow(entry: entry, isWorktree: false)
+                    SpaceRow(entry: entry, isWorktree: false, landing: landing(row: entry, under: entry))
                     ForEach(entry.worktrees) { worktree in
-                        SpaceRow(entry: worktree, isWorktree: true, isLast: worktree.id == entry.worktrees.last?.id)
+                        SpaceRow(entry: worktree, isWorktree: true, isLast: worktree.id == entry.worktrees.last?.id, landing: landing(row: worktree, under: entry))
                     }
                 }
             }
         }
+        .overlay(alignment: drop?.after == true ? .bottom : .top) { if drop != nil, draggingProject { LandingLine() } }
         .padding(.bottom, 10)
     }
 }

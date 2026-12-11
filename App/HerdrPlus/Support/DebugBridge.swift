@@ -143,6 +143,26 @@ final class DebugBridge {
         case "picture":
             // Shows a picture file large, the way a click on a pasted picture does.
             if let image = NSImage(contentsOfFile: arg) { model.preview(image, name: (arg as NSString).lastPathComponent) }
+        case "sidebar-drag", "sidebar-hover":
+            // "project:NAME" or "space:NAME"; a hover adds "|upper" or "|lower".
+            let parts = arg.split(separator: "|").map(String.init)
+            guard let first = parts.first else { break }
+            var item: SidebarItem?
+            if first.hasPrefix("project:") { item = .project(String(first.dropFirst(8))) }
+            if first.hasPrefix("space:") {
+                let name = String(first.dropFirst(6))
+                let all = model.projects.flatMap(\.spaces).flatMap { [$0] + $0.worktrees }
+                item = all.first { $0.space.name == name }.map { .space($0.ref) }
+            }
+            guard let item else { break }
+            if parts.count == 1 { model.sidebarDrag = item } else { model.hoverSidebar(item, upperHalf: parts.last != "lower") }
+        case "sidebar-drop": model.dropSidebarItem()
+        case "sidebar-dump":
+            // Writes the sidebar's order: each project, its spaces and their worktrees.
+            let lines = model.projects.map { project in
+                project.name + ": " + project.spaces.map { $0.space.name + ($0.worktrees.isEmpty ? "" : "[" + $0.worktrees.map(\.space.name).joined(separator: ",") + "]") }.joined(separator: ", ")
+            }
+            try? (lines + ["landing: \(String(describing: model.sidebarDrop))"]).joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "machine-remove": model.removeMachine(arg)
         case "snapshot-links":
             // Draws the machine-to-machine section by itself, because it is below the

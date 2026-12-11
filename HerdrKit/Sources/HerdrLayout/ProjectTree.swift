@@ -60,7 +60,7 @@ public enum ProjectTree {
             for root in roots {
                 let children = machine.spaces
                     .filter { $0.parentID == root.id }
-                    .sorted { $0.createdMs < $1.createdMs }
+                    .sorted { $0.sortKey < $1.sortKey }
                     .map { SpaceEntry(ref: SpaceRef(machineID: machine.id, spaceID: $0.id), space: $0, machineName: machine.name, worktrees: []) }
                 let entry = SpaceEntry(ref: SpaceRef(machineID: machine.id, spaceID: root.id), space: root, machineName: machine.name, worktrees: children)
                 let key = root.project.isEmpty ? unnamedProject : root.project
@@ -72,7 +72,45 @@ public enum ProjectTree {
         let known = order.filter { byProject[$0] != nil }
         let rest = byProject.keys.filter { !known.contains($0) }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         return (known + rest).map { name in
-            ProjectEntry(name: name, spaces: byProject[name]!.sorted { $0.space.createdMs < $1.space.createdMs })
+            ProjectEntry(name: name, spaces: byProject[name]!.sorted { $0.space.sortKey < $1.space.sortKey })
         }
+    }
+}
+
+/// The numbers behind the person's own order in the sidebar.
+public enum SidebarOrder {
+    /// The room left between two neighbors, so later moves fit between them.
+    static let step = 1000.0
+
+    /// The sort keys to change so that `id` sits beside `target` among its neighbors.
+    /// `siblings` are the other items in their current order, without `id`. A nil target
+    /// puts it first. Most moves change one key; when two neighbors have no room between
+    /// them, every neighbor gets a new key.
+    public static func keys(placing id: String, among siblings: [(id: String, key: Double)], beside target: String?, after: Bool) -> [String: Double] {
+        var index = 0
+        if let target, let found = siblings.firstIndex(where: { $0.id == target }) { index = found + (after ? 1 : 0) }
+        let before = index > 0 ? siblings[index - 1].key : nil
+        let next = index < siblings.count ? siblings[index].key : nil
+        switch (before, next) {
+        case (nil, nil): return [:]
+        case (let before?, nil): return [id: before + step]
+        case (nil, let next?): return [id: next - step]
+        case (let before?, let next?):
+            let middle = (before + next) / 2
+            if before < middle, middle < next { return [id: middle] }
+            var ids = siblings.map(\.id)
+            ids.insert(id, at: index)
+            let first = siblings[0].key
+            return Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, first + Double($0) * step) })
+        }
+    }
+
+    /// The project order with one project moved beside another.
+    public static func projects(_ order: [String], moving name: String, beside target: String, after: Bool) -> [String] {
+        guard name != target, order.contains(name), order.contains(target) else { return order }
+        var next = order.filter { $0 != name }
+        let index = (next.firstIndex(of: target) ?? next.count - 1) + (after ? 1 : 0)
+        next.insert(name, at: index)
+        return next
     }
 }

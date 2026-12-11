@@ -214,6 +214,12 @@ public struct Space: Codable, Equatable, Identifiable, Sendable {
     public var worktree: WorktreeInfo?
     public var tabs: [Tab]
     public var createdMs: Double
+    /// Where the person put the space among its neighbors. Nil until it is moved.
+    public var order: Double?
+
+    /// What spaces are sorted by: the person's own order, or else the time it was made.
+    /// Both are one kind of number, so spaces from different machines sort together.
+    public var sortKey: Double { order ?? createdMs }
 
     /// Creates a space with one tab holding one pane.
     public init(id: String = LayoutID.make(), name: String, project: String, cwd: String, parentID: String? = nil, worktree: WorktreeInfo? = nil) {

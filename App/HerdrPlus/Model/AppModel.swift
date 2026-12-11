@@ -42,6 +42,19 @@ struct PicturePreview: Identifiable, Equatable {
 }
 
 /// A one-field question, such as "rename this tab".
+/// Something in the sidebar that can be dragged, or dropped on.
+enum SidebarItem: Equatable {
+    case project(String)
+    case space(SpaceRef)
+}
+
+/// Where a dragged sidebar item will land: before or after another item. A space dropped
+/// "after" a project becomes that project's first space.
+struct SidebarDrop: Equatable {
+    var target: SidebarItem
+    var after: Bool
+}
+
 struct TextPrompt: Identifiable, Equatable {
     let id = UUID()
     var title: String
@@ -132,6 +145,11 @@ final class AppModel: ObservableObject {
     @Published var settingsTab = "general"
     /// The git state of each space's folder, by machine id and folder.
     @Published var git: [String: GitStatus] = [:]
+    /// The sidebar item being dragged, and where it would land if dropped now.
+    var sidebarDrag: SidebarItem?
+    @Published var sidebarDrop: SidebarDrop?
+    /// The row the pointer is over during a sidebar drag.
+    private var sidebarHover: SidebarItem?
     /// The tab being dragged in the tab bar, while a drag is under way.
     @Published var tabDrag: TabDrag?
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a
@@ -757,14 +775,105 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Reorders projects in the sidebar.
-    func moveProject(_ name: String, before target: String) {
-        var order = projects.map(\.name)
-        guard name != target, let from = order.firstIndex(of: name) else { return }
-        order.remove(at: from)
-        let to = order.firstIndex(of: target) ?? order.count
-        order.insert(name, at: to)
-        state.projectOrder = order
+    // MARK: - Sidebar order
+
+    /// The project a space is shown under, by the name the sidebar uses.
+    private func shownProject(_ space: Space) -> String { space.project.isEmpty ? ProjectTree.unnamedProject : space.project }
+
+    /// The space a row stands under: itself, or the space it is a worktree of.
+    private func root(of ref: SpaceRef) -> SpaceRef? {
+        guard let space = space(ref) else { return nil }
+        if let parent = space.parentID, self.space(SpaceRef(machineID: ref.machineID, spaceID: parent)) != nil {
+            return SpaceRef(machineID: ref.machineID, spaceID: parent)
+        }
+        return ref
+    }
+
+    /// Where the dragged item would land for the row the pointer is over, or nil when it
+    /// cannot land there. A project lands before the project whose heading it is over, and
+    /// after the project whose spaces it is over. A worktree only moves among the worktrees
+    /// of its own space.
+    func sidebarLanding(for hovered: SidebarItem, upperHalf: Bool) -> SidebarDrop? {
+        switch (sidebarDrag, hovered) {
+        case (.project(let name), .project(let over)):
+            return name == over ? nil : SidebarDrop(target: .project(over), after: false)
+        case (.project(let name), .space(let over)):
+            guard let space = root(of: over).flatMap(space), shownProject(space) != name else { return nil }
+            return SidebarDrop(target: .project(shownProject(space)), after: true)
+        case (.space(let ref), .project(let over)):
+            guard root(of: ref) == ref else { return nil }
+            return SidebarDrop(target: .project(over), after: true)
+        case (.space(let ref), .space(let over)):
+            guard ref != over, let dragged = root(of: ref), let target = root(of: over) else { return nil }
+            if dragged != ref {
+                // A worktree: only another worktree of the same space is a place for it.
+                return target == dragged && over != target ? SidebarDrop(target: .space(over), after: !upperHalf) : nil
+            }
+            if target == ref { return nil }
+            // Over a worktree, the place is after the space that worktree belongs to.
+            return SidebarDrop(target: .space(target), after: over == target ? !upperHalf : true)
+        case (nil, _): return nil
+        }
+    }
+
+    /// Notes the row the pointer is over during a drag, and where a drop would land.
+    func hoverSidebar(_ hovered: SidebarItem, upperHalf: Bool) {
+        sidebarHover = hovered
+        let landing = sidebarLanding(for: hovered, upperHalf: upperHalf)
+        if landing != sidebarDrop { sidebarDrop = landing }
+    }
+
+    /// The pointer left a row. The landing place goes only when no other row took over.
+    func leaveSidebar(_ hovered: SidebarItem) {
+        guard sidebarHover == hovered else { return }
+        sidebarHover = nil
+        sidebarDrop = nil
+    }
+
+    /// Ends a sidebar drag: moves the dragged item to the landing place, if there is one.
+    @discardableResult
+    func dropSidebarItem() -> Bool {
+        defer { sidebarDrag = nil; sidebarDrop = nil; sidebarHover = nil }
+        guard let drag = sidebarDrag, let drop = sidebarDrop else { return false }
+        switch (drag, drop.target) {
+        case (.project(let name), .project(let target)):
+            state.projectOrder = SidebarOrder.projects(projects.map(\.name), moving: name, beside: target, after: drop.after)
+        case (.space(let ref), .project(let target)):
+            place(ref, in: target, beside: nil, after: false)
+        case (.space(let ref), .space(let target)):
+            guard let targetSpace = space(target) else { return false }
+            place(ref, in: shownProject(targetSpace), beside: target, after: drop.after)
+        case (.project, .space): return false
+        }
+        return true
+    }
+
+    /// Puts a space beside another among its neighbors, or first when there is no other.
+    /// The neighbors of a worktree are its space's other worktrees; the neighbors of a
+    /// space are the project's spaces on every machine.
+    private func place(_ ref: SpaceRef, in project: String, beside target: SpaceRef?, after: Bool) {
+        guard let moving = space(ref) else { return }
+        let isWorktree = root(of: ref) != ref
+        var neighbors: [SpaceEntry] = []
+        if isWorktree {
+            neighbors = projects.flatMap(\.spaces).first { $0.ref == root(of: ref) }?.worktrees ?? []
+        } else {
+            if shownProject(moving) != project {
+                let old = moving.project
+                moveSpace(ref, toProject: project == ProjectTree.unnamedProject ? "" : project)
+                // A drag that takes a project's last space must not make the project vanish.
+                if !old.isEmpty, !projects.contains(where: { $0.name == old }) { state.emptyProjects.append(old) }
+            }
+            neighbors = projects.first { $0.name == project }?.spaces ?? []
+        }
+        /// One text for a space on a machine, for the order math.
+        func key(_ ref: SpaceRef) -> String { ref.machineID + "|" + ref.spaceID }
+        let siblings = neighbors.filter { $0.ref != ref }.map { (id: key($0.ref), key: $0.space.sortKey) }
+        let changes = SidebarOrder.keys(placing: key(ref), among: siblings, beside: target.map(key), after: after)
+        for changed in neighbors.map(\.ref) + [ref] {
+            guard let order = changes[key(changed)] else { continue }
+            stores[changed.machineID]?.mutate { $0.updateSpace(changed.spaceID) { $0.order = order } }
+        }
     }
 
     // MARK: - Tabs

@@ -134,6 +134,26 @@ final class UnitTests: XCTestCase {
     }
 
     /// Spaces group by project across machines, worktrees nest, and order is respected.
+    func testSidebarOrder() {
+        let siblings: [(id: String, key: Double)] = [("a", 100), ("b", 200), ("c", 300)]
+        XCTAssertEqual(SidebarOrder.keys(placing: "x", among: siblings, beside: "b", after: false), ["x": 150])
+        XCTAssertEqual(SidebarOrder.keys(placing: "x", among: siblings, beside: "b", after: true), ["x": 250])
+        XCTAssertEqual(SidebarOrder.keys(placing: "x", among: siblings, beside: "c", after: true), ["x": 1300])
+        XCTAssertEqual(SidebarOrder.keys(placing: "x", among: siblings, beside: nil, after: false), ["x": -900])
+        XCTAssertEqual(SidebarOrder.keys(placing: "x", among: [], beside: nil, after: false), [:])
+        // Two neighbors with the same key leave no room, so all get new keys in the new order.
+        XCTAssertEqual(SidebarOrder.keys(placing: "x", among: [("a", 5), ("b", 5)], beside: "b", after: false), ["a": 5, "x": 1005, "b": 2005])
+        XCTAssertEqual(SidebarOrder.projects(["a", "b", "c"], moving: "a", beside: "c", after: true), ["b", "c", "a"])
+        XCTAssertEqual(SidebarOrder.projects(["a", "b", "c"], moving: "c", beside: "a", after: false), ["c", "a", "b"])
+        XCTAssertEqual(SidebarOrder.projects(["a", "b", "c"], moving: "a", beside: "b", after: true), ["b", "a", "c"])
+        XCTAssertEqual(SidebarOrder.projects(["a", "b"], moving: "a", beside: "a", after: true), ["a", "b"])
+        var moved = Space(name: "late", project: "p", cwd: "/")
+        let early = Space(name: "early", project: "p", cwd: "/")
+        moved.order = early.createdMs - 1000
+        let tree = ProjectTree.build(machines: [("m", "M", [early, moved])], order: [])
+        XCTAssertEqual(tree.first?.spaces.map(\.space.name), ["late", "early"])
+    }
+
     func testProjectTree() {
         var web = Space(id: "web", name: "Web", project: "Harbor", cwd: "/w")
         web.createdMs = 1
