@@ -20,13 +20,36 @@ final class PaneTerminalView: TerminalView {
     /// Builds the pane's menu for a right-click.
     var onMenu: (() -> NSMenu?)?
 
-    /// A right-click always opens the pane's menu. The click also moves the keyboard to
-    /// this pane, so the menu and the menu bar act on the same pane.
+    /// When true, a right-click goes to the program in the terminal, for programs that
+    /// have their own right-click menu. Control with a right-click still opens the pane's menu.
+    var sendsRightClicks = false
+
+    /// True when this right-click belongs to the program and not to the pane's menu.
+    private func passes(_ event: NSEvent) -> Bool {
+        sendsRightClicks && !event.modifierFlags.contains(.control)
+    }
+
+    /// Opens the pane's menu, or hands the click to the program. The click also moves the
+    /// keyboard to this pane, so the menu and the menu bar act on the same pane.
     override func rightMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        guard let menu = onMenu?() else { return super.rightMouseDown(with: event) }
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        if passes(event) { return super.rightMouseDown(with: event) }
+        if let menu = onMenu?() { NSMenu.popUpContextMenu(menu, with: event, for: self) }
     }
+
+    /// The program must not get the end of a click whose start it never saw.
+    override func rightMouseUp(with event: NSEvent) {
+        if passes(event) { super.rightMouseUp(with: event) }
+    }
+
+    /// The program must not get a drag whose start it never saw.
+    override func rightMouseDragged(with event: NSEvent) {
+        if passes(event) { super.rightMouseDragged(with: event) }
+    }
+
+    /// The menu for a right-click that the program did not take, because it does not
+    /// read the mouse.
+    override func menu(for event: NSEvent) -> NSMenu? { onMenu?() }
 
     /// Tells the controller the view is now on screen (or off it), which is when it can
     /// know its real size and attach.
@@ -281,6 +304,18 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         for item in [copy, paste] {
             item.target = view
             menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let pass = ActionMenuItem(title: "Send Right-Clicks to the Program", symbol: "cursorarrow.click.2") { [weak self] in
+            self?.view.sendsRightClicks.toggle()
+        }
+        pass.state = view.sendsRightClicks ? .on : .off
+        pass.toolTip = "For programs with their own right-click menu, such as Lazygit. Hold Control and right-click to get this menu."
+        menu.addItem(pass)
+        if view.sendsRightClicks {
+            let hint = NSMenuItem(title: "Hold ⌃ and right-click for this menu", action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            menu.addItem(hint)
         }
         menu.addItem(.separator())
         for action in model.paneActions(machineID: machineID, paneID: paneID) {
