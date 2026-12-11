@@ -68,7 +68,10 @@ final class DebugBridge {
         case "theme": model.settings.themeMode = arg
         case "palette": model.paletteVisible.toggle()
         case "inbox": model.inboxVisible.toggle()
-        case "sheet-space": model.sheet = .newSpace(project: nil)
+        case "sheet-space":
+            // `p` opens the sheet the way a project does, `m` the way a machine does.
+            if arg == "m" { model.newSpaceMachine = model.machines.first?.id }
+            model.sheet = .newSpace(project: arg == "p" ? "Demo" : nil)
         case "sheet-machine": model.sheet = .addMachine
         case "sheet-close": model.sheet = nil
         case "type":
@@ -123,6 +126,29 @@ final class DebugBridge {
             host.layoutSubtreeIfNeeded()
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            }
+        case "snapshot-browser":
+            // Shows the folder browser in its own window, starting at the folder given after
+            // the picture's path, and draws it once it has had time to read the folder.
+            let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let machine = model.machines.first else { break }
+            let host = NSHostingView(rootView: FolderBrowser(session: model.session(machine.id), machineName: machine.name, start: parts[1]) { _ in })
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = host
+            window.orderFront(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[0]))
+                }
+                window.close()
+            }
+        case "snapshot-sheet":
+            // Draws the sheet that is on the main window.
+            if let sheet = NSApp.windows.compactMap(\.attachedSheet).first, let view = sheet.contentView,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
             }
         case "snapshot-settings": snapshot(to: arg, settings: true)

@@ -83,7 +83,8 @@ struct TextPromptSheet: View {
     }
 }
 
-/// Creates a space: a name, a project, a machine and a folder on that machine.
+/// Creates a space: a name, a project, a machine and a folder on that machine. A field
+/// is left out when the place the sheet was opened from already answers it.
 struct NewSpaceSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -94,6 +95,9 @@ struct NewSpaceSheet: View {
     @State private var folder = "~"
     @State private var working = false
     @State private var error: String?
+    /// True when the sheet was opened from a machine, so the machine is not asked for.
+    @State private var machineGiven = false
+    @State private var browsing = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -105,30 +109,47 @@ struct NewSpaceSheet: View {
         ) {
             Form {
                 TextField("Name", text: $name, prompt: Text("Web App")).focused($nameFocused)
-                HStack {
-                    TextField("Project", text: $projectName, prompt: Text("Optional"))
-                    if !model.projectNames.isEmpty {
-                        Menu {
-                            ForEach(model.projectNames, id: \.self) { p in Button(p) { projectName = p } }
-                        } label: { Image(systemName: "chevron.down") }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
+                if project == nil {
+                    HStack {
+                        TextField("Project", text: $projectName, prompt: Text("Optional"))
+                        if !model.projectNames.isEmpty {
+                            Menu {
+                                ForEach(model.projectNames, id: \.self) { p in Button(p) { projectName = p } }
+                            } label: { Image(systemName: "chevron.down") }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                        }
                     }
                 }
-                Picker("Machine", selection: $machineID) {
-                    ForEach(model.machines) { machine in
-                        Text(model.session(machine.id)?.phase == .connected ? machine.name : "\(machine.name) (not connected)").tag(machine.id)
+                if !machineGiven, model.machines.count > 1 {
+                    Picker("Machine", selection: $machineID) {
+                        ForEach(model.machines) { machine in
+                            Text(model.session(machine.id)?.phase == .connected ? machine.name : "\(machine.name) (not connected)").tag(machine.id)
+                        }
                     }
                 }
                 LabeledContent("Folder") {
-                    TextField("", text: $folder, prompt: Text("~/code/my-app")).labelsHidden().font(.system(.body, design: .monospaced))
+                    HStack(spacing: 6) {
+                        TextField("", text: $folder, prompt: Text("~/code/my-app")).labelsHidden().font(.system(.body, design: .monospaced))
+                        Button("Browse…") { browsing = true }
+                            .disabled(model.session(machineID)?.phase != .connected)
+                            .popover(isPresented: $browsing, arrowEdge: .trailing) {
+                                FolderBrowser(session: model.session(machineID), machineName: model.machine(machineID)?.name ?? "", start: folder) { chosen in
+                                    folder = chosen
+                                    // A space is most often named after its folder.
+                                    if name.trimmingCharacters(in: .whitespaces).isEmpty { name = (chosen as NSString).lastPathComponent }
+                                    browsing = false
+                                }
+                            }
+                    }
                 }
             }
             .formStyle(.columns)
         }
         .onAppear {
             projectName = project ?? ""
+            machineGiven = model.newSpaceMachine != nil
             machineID = model.newSpaceMachine ?? model.selection?.machineID ?? model.machines.first?.id ?? ""
             model.newSpaceMachine = nil
             nameFocused = true
@@ -197,6 +218,92 @@ struct AddMachineSheet: View {
             .formStyle(.columns)
         }
         .onAppear { hostFocused = true }
+    }
+}
+
+/// Picks a folder on a machine by looking through its folders, the way a file dialog
+/// does on this Mac. The folders are listed through Core, so a remote machine works the same.
+struct FolderBrowser: View {
+    let session: MachineSession?
+    let machineName: String
+    /// Where to start: the folder that is in the field now.
+    let start: String
+    let choose: (String) -> Void
+
+    @State private var path = ""
+    @State private var folders: [String] = []
+    @State private var loading = true
+    @State private var failed = false
+    @State private var showHidden = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button { go(to: (path as NSString).deletingLastPathComponent) } label: { Image(systemName: "chevron.up") }
+                    .disabled(path == "/" || path.isEmpty)
+                    .help("Go to the folder above")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(path == "/" ? "/" : (path as NSString).lastPathComponent).font(.headline).lineLimit(1)
+                    Text("\(machineName) · \(path)").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+                Spacer(minLength: 0)
+                if loading { ProgressView().controlSize(.small) }
+            }
+            .padding(12)
+            Divider()
+            let shown = folders.filter { showHidden || !$0.hasPrefix(".") }
+            if shown.isEmpty {
+                Text(loading ? "" : failed ? "This folder could not be read." : "No folders in here.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(shown, id: \.self) { name in
+                    Label(name, systemImage: "folder")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { go(to: path == "/" ? "/" + name : path + "/" + name) }
+                }
+                .listStyle(.inset)
+            }
+            Divider()
+            HStack {
+                Toggle("Hidden folders", isOn: $showHidden).toggleStyle(.checkbox).font(.callout)
+                Spacer()
+                Button("Choose This Folder") { choose(path) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(path.isEmpty || failed)
+            }
+            .padding(12)
+        }
+        .frame(width: 380, height: 420)
+        .task { await open() }
+    }
+
+    /// Finds the real path of the starting folder on the machine. A folder that does not
+    /// exist starts at the home folder.
+    private func open() async {
+        guard let session else { return }
+        let script = #"p="$1"; case "$p" in "~") p="$HOME";; "~/"*) p="$HOME/${p#\~/}";; esac; cd -- "$p" 2>/dev/null || cd; pwd"#
+        let result = try? await session.exec(argv: ["sh", "-c", script, "sh", start.trimmingCharacters(in: .whitespaces)])
+        let resolved = result?.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        go(to: resolved.hasPrefix("/") ? resolved : "/")
+    }
+
+    /// Shows another folder.
+    private func go(to next: String) {
+        guard let session else { return }
+        let target = next.isEmpty ? "/" : next
+        path = target
+        loading = true
+        Task {
+            let found = try? await FileBrowser.list(folders: [target], session: session)
+            // An answer for a folder the person has already left is dropped.
+            guard path == target else { return }
+            let entries = found?[target] ?? nil
+            failed = entries == nil
+            folders = (entries ?? []).filter(\.isDirectory).map(\.name)
+            loading = false
+        }
     }
 }
 
