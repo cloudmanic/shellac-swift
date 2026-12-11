@@ -1,0 +1,60 @@
+# Herdr Plus
+
+A native Mac app for [Herdr Core](https://github.com/herdrdev/herdr-core). It groups your
+terminals into projects, spaces, tabs and split panes. The terminals run in Herdr Core, so
+they keep running when the app is closed.
+
+## Run it
+
+```sh
+scripts/build.sh Release
+open "build/Build/Products/Release/Herdr Plus.app"
+```
+
+Herdr Core (`hc`) must be installed on this Mac, and on each remote machine.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `HerdrKit/` | Swift package: Core protocol, connection, layout, worktrees, themes, config. No UI. |
+| `App/HerdrPlus/` | The Mac app (SwiftUI + SwiftTerm). |
+| `scripts/` | Build, release, icon, license and test-driver scripts. |
+| `docs/build-plan-v1.md` | The version 1 plan. |
+
+## Where things are kept
+
+- `~/.herdr-plus/config/` — settings and the machine list. Safe to put in Git.
+- `~/.herdr-plus/cache/` — window state. Not for Git.
+- `~/.herdr-plus/worktrees/<repo>/<branch>` — worktrees, on the machine that owns the repo.
+- The layout of each machine is a document named `herdr-plus` in that machine's Herdr Core.
+
+## Tests
+
+```sh
+cd HerdrKit && swift test
+```
+
+The live tests start their own Core sessions (`hptest`, `hptest-ssh`) and never touch the
+default one. The SSH test is skipped when `ssh localhost` does not work by key.
+
+## Test driver
+
+A Debug build can be driven from a file, which is how the UI is checked without a person:
+
+```sh
+scripts/dev-run.sh /some/empty/folder      # starts the app with its own settings folder
+echo "space Demo|Web|/tmp" >> /some/empty/folder/cache/debug-commands
+scripts/dev-shot.sh /some/empty/folder /tmp/shot.png
+```
+
+The commands are listed in `App/HerdrPlus/Support/DebugBridge.swift`. Release builds do not
+contain the driver.
+
+## Release
+
+```sh
+scripts/release.sh                  # signed zip in dist/
+scripts/release.sh <notary-profile> # signed and notarized
+swift scripts/make-license.swift <email>   # makes a license key
+```

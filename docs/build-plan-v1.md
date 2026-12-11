@@ -192,3 +192,16 @@ None of these block the start.
 3. Custom themes and a theme editor.
 4. Optional app key and optional background helper, for zero prompts and instant open.
 5. Herdr's device network, if they release and document it.
+
+
+## Status on 2026-12-10
+
+Built and checked: milestones 0 to 6, and the signing, license and packing parts of milestone 7.
+
+Not done, each needs a decision or an account:
+
+- **Notarization.** `scripts/release.sh <profile>` does it. It was not run, because it uploads the app to Apple.
+- **Automatic updates.** Needs a website address to host the update feed.
+- **Payment and the website.** The app checks license keys; nothing sells them yet.
+- **The product name.** "Herdr" is another company's name. Decide before selling.
+- **Notifications.** The code is in place. Nobody has seen one yet, because macOS asks the person for permission first.

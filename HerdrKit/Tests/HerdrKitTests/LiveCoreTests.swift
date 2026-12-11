@@ -272,12 +272,14 @@ final class LiveSSHTests: XCTestCase {
         let stream = try await session.attach(term.address, cols: 80, rows: 24)
         stream.onEvent { if case .data(let d) = $0 { stream.acknowledge(bytes: d.count) } }
 
-        stream.send(Data("printf '\\033]7501;state=working:app=claude-code\\033\\\\'\n".utf8))
+        // Core drops a status when its program ends, so the reports come from one program
+        // that stays running, as a real agent does.
+        let script = "printf '\\033]7501;state=working:app=claude-code\\033\\\\'; sleep 2; printf '\\033]7501;state=blocked:kind=permission:app=claude-code\\033\\\\'; sleep 30"
+        stream.send(Data("sh -c \"\(script)\"\n".utf8))
         for _ in 0..<50 where session.terminals[term.address]?.agentState != .working { try await Task.sleep(nanoseconds: 100_000_000) }
         XCTAssertEqual(session.terminals[term.address]?.agentState, .working)
         XCTAssertEqual(session.terminals[term.address]?.status?.app, "claude-code")
 
-        stream.send(Data("printf '\\033]7501;state=blocked:kind=permission:app=claude-code\\033\\\\'\n".utf8))
         for _ in 0..<50 where session.terminals[term.address]?.agentState != .blocked { try await Task.sleep(nanoseconds: 100_000_000) }
         XCTAssertEqual(session.terminals[term.address]?.agentState, .blocked)
         XCTAssertEqual(session.terminals[term.address]?.turn, 1, "leaving `working` ends a turn")
