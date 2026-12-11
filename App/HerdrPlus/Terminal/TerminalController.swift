@@ -287,6 +287,14 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         return true
     }
 
+    /// Presses Control-U, which empties the program's input line. False when the terminal is
+    /// not attached.
+    func clearLine() -> Bool {
+        guard let stream else { return false }
+        stream.send(Data("\u{15}".utf8))
+        return true
+    }
+
     /// Presses Return in the program.
     func pressReturn() {
         stream?.send(Data("\r".utf8))

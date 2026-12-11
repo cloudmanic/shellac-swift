@@ -144,6 +144,10 @@ final class ChatTests: XCTestCase {
         try (lines[9] + "\n").write(to: project.appendingPathComponent("conv-2.jsonl"), atomically: true, encoding: .utf8)
         let three = try XCTUnwrap(try read(conversation: "conv-1", offset: two.size))
         XCTAssertEqual(three, ChatChunk(session: "conv-2", size: lines[9].utf8.count + 1, full: true, body: lines[9] + "\n"))
+
+        // After the person starts a new conversation, the record still names the old one.
+        try #"{"pid":4242,"sessionId":"conv-2","formerNames":[{"name":"Old","sessionId":"conv-1"}]}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try read(conversation: nil, offset: 0)?.session, "conv-2")
     }
 
     /// Command and skill files become commands, with the name from the file's place and the

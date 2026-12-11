@@ -227,7 +227,7 @@ How it works:
 
 - Claude Code writes its conversation to a file on the machine where it runs. Core gives the app the agent's process id. The app finds the file from that and reads the new part about once a second, through Core (`machine.exec`).
 - `HerdrKit/Sources/HerdrChat` holds the reader. `ClaudeTranscript` turns the file's lines into chat entries. `ChatFeed` follows the file.
-- A message typed in the chat goes to the agent through Core (`terminal.send`), which is the same as typing it in the terminal. The stop button uses `terminal.interrupt`.
+- A message typed in the chat is pasted into the agent through the terminal's own stream and sent with Return, which is the same as typing it in the terminal. Core's `terminal.send` is not used, because it waits up to a minute when someone typed in the terminal a moment before. The stop button uses `terminal.interrupt`.
 - When the agent asks a permission question, the chat shows a banner with a button that opens the terminal.
 - A picture can be pasted (`⌘V`) or dropped into the chat box. On send, the app copies it to the agent's machine (`terminal.put`) and pastes its path into the agent alone, which is how Claude Code attaches a picture. The picture then shows in the chat from the conversation file, so it also shows on other devices.
 - Typing `/` in the chat box shows a list of slash commands. The list holds Claude Code's own commands and the command, skill and plugin files found on the agent's machine. The arrows move the mark, Tab completes the name, Return runs the command, Escape closes the list. A command is sent as text, the same as typing it in the terminal. When a command opens a screen or asks a question in the terminal, the pane shows the terminal.

@@ -435,22 +435,24 @@ final class AppModel: ObservableObject {
         return made
     }
 
-    /// Sends a chat message to the agent in a pane. Text goes through Core, which pastes it
-    /// into the agent's own input and presses Return at a safe moment.
+    /// Sends a chat message to the agent in a pane, the way a person pastes and presses Return.
     ///
-    /// A message with pictures is pasted through the terminal the way a person pastes: each
-    /// picture is copied to the agent's machine and its path is pasted alone, which is how the
-    /// agent knows to attach it as a picture. Core's own send would wait a long time here,
-    /// because it sees the pasted path as a draft the person is still typing.
+    /// Each picture is copied to the agent's machine and its path is pasted alone, which is
+    /// how the agent knows to attach it as a picture.
     func sendChat(_ text: String, attachments: [ChatAttachment] = [], machineID: String, paneID: String) async throws {
         guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { throw SessionError.notConnected }
-        if attachments.isEmpty {
-            _ = try await session.call("terminal.send", ["terminal": .string(terminal.address), "text": .string(text)])
-            return
-        }
         // A paste would go into the agent's question and not into a new message.
         guard terminal.agentState != .blocked else { throw ChatSendError.agentIsAsking }
         let controller = controller(machineID: machineID, paneID: paneID)
+        // The message is typed through the terminal's own stream. Core's send waits up to a
+        // minute when someone typed in the terminal a moment ago, and a chat must not wait.
+        // What was left in the agent's input line is cleared, so it does not join the message.
+        guard controller.clearLine() else {
+            guard attachments.isEmpty else { throw ChatSendError.terminalNotReady }
+            _ = try await session.call("terminal.send", ["terminal": .string(terminal.address), "text": .string(text)])
+            return
+        }
+        try await Task.sleep(nanoseconds: 80_000_000)
         for attachment in attachments {
             let path = try await session.putFile(terminal: terminal.address, name: attachment.name, data: attachment.data)
             guard controller.paste(path) else { throw ChatSendError.terminalNotReady }
