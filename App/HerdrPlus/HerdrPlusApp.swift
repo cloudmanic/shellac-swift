@@ -107,6 +107,10 @@ struct AppCommands: Commands {
             Button("Split Down") { model.splitFocusedPane(axis: .vertical) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             Divider()
+            Button(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat") { model.toggleChat() }
+                .keyboardShortcut("/")
+                .disabled(model.selection == nil)
+            Divider()
             Button("Next Terminal") { model.focusAdjacentPane(forward: true) }
                 .keyboardShortcut("]")
             Button("Previous Terminal") { model.focusAdjacentPane(forward: false) }

@@ -46,11 +46,18 @@ struct PaneView: View {
         let terminal = model.terminal(machineID: ref.machineID, paneID: paneID)
         let focused = model.focusedPane(in: tab) == paneID
         let multiple = tab.root.paneIDs.count > 1
+        let chat = terminal != nil && model.isChat(machineID: ref.machineID, paneID: paneID)
         ZStack {
             SwiftUI.Color(theme.terminal.background)
-            TerminalHost(controller: model.controller(machineID: ref.machineID, paneID: paneID))
-                .padding(theme.metrics.panePadding)
-                .opacity(terminal == nil ? 0 : 1)
+            if chat, let terminal, let feed = model.chatFeed(machineID: ref.machineID, paneID: paneID) {
+                // The terminal view is taken out of the window while the chat shows, because it
+                // would still catch the mouse from under the chat.
+                ChatPaneView(ref: ref, paneID: paneID, terminal: terminal, feed: feed)
+            } else {
+                TerminalHost(controller: model.controller(machineID: ref.machineID, paneID: paneID))
+                    .padding(theme.metrics.panePadding)
+                    .opacity(terminal == nil ? 0 : 1)
+            }
             if terminal == nil { emptyState }
         }
         // With several panes, a thin accent line shows which one the keyboard goes to.

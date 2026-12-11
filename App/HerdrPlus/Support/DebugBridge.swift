@@ -113,6 +113,11 @@ final class DebugBridge {
             }
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
+        case "chat": model.toggleChat()
+        case "chat-send":
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                Task { try? await model.sendChat(arg, machineID: ref.machineID, paneID: pane) }
+            }
         case "dump": dump(to: arg)
         case "quit": NSApp.terminate(nil)
         default: break
@@ -166,6 +171,17 @@ final class DebugBridge {
             }
         }
         out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"
+        if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+            let on = model.isChat(machineID: ref.machineID, paneID: pane)
+            out += "chat=\(on)"
+            if on, let feed = model.chatFeed(machineID: ref.machineID, paneID: pane) {
+                out += " phase=\(feed.phase) items=\(feed.items.count)\n"
+                // The last entries, so a test can check what the chat shows without a picture.
+                for item in feed.items.suffix(6) { out += "  chat-item \(String(describing: item.kind).prefix(140).replacingOccurrences(of: "\n", with: " "))\n" }
+            } else {
+                out += "\n"
+            }
+        }
         out += "inbox=\(model.inbox.count) needsYou=\(model.needsYouCount)\n"
         out += "error=\(model.errorMessage ?? "-")\n"
         try? out.write(toFile: path, atomically: true, encoding: .utf8)

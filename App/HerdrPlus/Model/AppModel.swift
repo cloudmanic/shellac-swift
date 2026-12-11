@@ -73,6 +73,10 @@ final class AppModel: ObservableObject {
     private(set) var sessions: [String: MachineSession] = [:]
     private(set) var stores: [String: LayoutStore] = [:]
     private var terminalControllers: [String: TerminalController] = [:]
+    /// Panes that show the chat view in place of the terminal. Kept only while the app runs.
+    @Published private(set) var chatPanes: Set<String> = []
+    /// The conversation reader of each pane that has shown the chat view.
+    private var chatFeeds: [String: ChatFeed] = [:]
     private var cancellables: [String: Set<AnyCancellable>] = [:]
     private var globalCancellables = Set<AnyCancellable>()
     private var stateSave: DispatchWorkItem?
@@ -353,10 +357,78 @@ final class AppModel: ObservableObject {
             if loaded, !panes.contains(controller.paneID) {
                 controller.shutdown()
                 terminalControllers.removeValue(forKey: key)
+                chatFeeds.removeValue(forKey: key)?.stop()
+                chatPanes.remove(key)
             } else {
                 controller.sync()
             }
         }
+    }
+
+    // MARK: - Chat view
+
+    /// True when a pane shows the chat view.
+    func isChat(machineID: String, paneID: String) -> Bool {
+        chatPanes.contains("\(machineID)/\(paneID)")
+    }
+
+    /// Switches a pane between the terminal and the chat view. Both show the same agent, so
+    /// nothing is lost either way.
+    func setChat(_ on: Bool, machineID: String, paneID: String) {
+        let key = "\(machineID)/\(paneID)"
+        guard on != chatPanes.contains(key) else { return }
+        if on {
+            chatPanes.insert(key)
+        } else {
+            chatPanes.remove(key)
+            chatFeeds[key]?.stop()
+            // The chat's text box holds the keyboard, and the terminal will not take it from a text box.
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            focusCurrentTerminal()
+        }
+    }
+
+    /// Switches the focused pane of the front tab between the terminal and the chat view.
+    func toggleChat() {
+        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+        setChat(!isChat(machineID: ref.machineID, paneID: pane), machineID: ref.machineID, paneID: pane)
+    }
+
+    /// True when the focused pane of the front tab shows the chat view.
+    var focusedPaneIsChat: Bool {
+        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return false }
+        return isChat(machineID: ref.machineID, paneID: pane)
+    }
+
+    /// The process id of the Claude Code that runs in a terminal, or nil when something else runs there.
+    func claudeProcess(in terminal: CoreTerminal) -> Int? {
+        guard let foreground = terminal.foreground else { return nil }
+        let program = (foreground.argv.first.map { ($0 as NSString).lastPathComponent }) ?? ""
+        return program == "claude" || terminal.status?.app == "claude-code" ? foreground.pid : nil
+    }
+
+    /// The conversation reader for a pane. One is kept per pane so the chat is there at once
+    /// when the person switches back to it.
+    func chatFeed(machineID: String, paneID: String) -> ChatFeed? {
+        let key = "\(machineID)/\(paneID)"
+        if let existing = chatFeeds[key] { return existing }
+        guard let session = sessions[machineID] else { return nil }
+        let made = ChatFeed(session: session)
+        chatFeeds[key] = made
+        return made
+    }
+
+    /// Sends a chat message to the agent in a pane. Core pastes it into the agent's own input
+    /// and presses Return, which is the same as typing it in the terminal.
+    func sendChat(_ text: String, machineID: String, paneID: String) async throws {
+        guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { throw SessionError.notConnected }
+        _ = try await session.call("terminal.send", ["terminal": .string(terminal.address), "text": .string(text)])
+    }
+
+    /// Presses the agent's stop key.
+    func interruptAgent(machineID: String, paneID: String) {
+        guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { return }
+        Task { _ = try? await session.call("terminal.interrupt", ["terminal": .string(terminal.address), "timeout": 3]) }
     }
 
     // MARK: - Terminals

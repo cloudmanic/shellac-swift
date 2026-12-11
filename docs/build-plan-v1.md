@@ -218,3 +218,21 @@ Paused. The owner set selling aside to focus on features. These steps are not pa
 Decided: the name stays "Herdr Plus". The owner already publishes a product under this name at herdrplus.com, so the app follows it. The download page says that Herdr Core is a separate project.
 
 Keys kept outside the repo, in `~/.config/herdr-plus/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
+
+## Chat view (added 2026-12-11)
+
+A pane can show its agent as a chat. `⌘/` switches the focused pane between the terminal and the chat. Both show the same agent, which still runs in its terminal.
+
+How it works:
+
+- Claude Code writes its conversation to a file on the machine where it runs. Core gives the app the agent's process id. The app finds the file from that and reads the new part about once a second, through Core (`machine.exec`).
+- `HerdrKit/Sources/HerdrChat` holds the reader. `ClaudeTranscript` turns the file's lines into chat entries. `ChatFeed` follows the file.
+- A message typed in the chat goes to the agent through Core (`terminal.send`), which is the same as typing it in the terminal. The stop button uses `terminal.interrupt`.
+- When the agent asks a permission question, the chat shows a banner with a button that opens the terminal.
+
+Not built yet:
+
+1. Readers for other agents (Codex is next). Each agent needs its own reader behind `TranscriptReader`.
+2. Yes and No buttons for permission questions inside the chat.
+3. Loading the older part of a long conversation. The chat starts with the last 1.5 MB of the file.
+4. Pictures in the chat box.

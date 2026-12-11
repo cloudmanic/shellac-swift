@@ -146,6 +146,15 @@ struct RootView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button {
+                model.toggleChat()
+            } label: {
+                Label(model.focusedPaneIsChat ? "Terminal" : "Chat", systemImage: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right")
+            }
+            .help(model.focusedPaneIsChat ? "Show Terminal  ⌘/" : "Show Chat  ⌘/")
+            .disabled(model.selection == nil)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
                 model.inboxVisible.toggle()
             } label: {
                 let count = model.needsYouCount

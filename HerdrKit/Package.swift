@@ -23,20 +23,21 @@ let package = Package(
         .target(name: "HerdrSession", dependencies: ["HerdrProtocol", "HerdrTransport"]),
         .target(name: "HerdrLayout", dependencies: ["HerdrProtocol", "HerdrSession"]),
         .target(name: "HerdrWorktrees", dependencies: ["HerdrProtocol", "HerdrSession"]),
+        .target(name: "HerdrChat", dependencies: ["HerdrProtocol", "HerdrSession"]),
         .target(name: "HerdrTheme"),
         .target(name: "HerdrConfig"),
         .target(
             name: "HerdrKit",
             dependencies: [
                 "HerdrProtocol", "HerdrTransport", "HerdrSession", "HerdrLayout",
-                "HerdrWorktrees", "HerdrTheme", "HerdrConfig",
+                "HerdrWorktrees", "HerdrTheme", "HerdrConfig", "HerdrChat",
             ]
         ),
         .testTarget(
             name: "HerdrKitTests",
             dependencies: [
                 "HerdrProtocol", "HerdrTransport", "HerdrSession", "HerdrLayout",
-                "HerdrWorktrees", "HerdrTheme", "HerdrConfig",
+                "HerdrWorktrees", "HerdrTheme", "HerdrConfig", "HerdrChat",
             ]
         ),
     ],

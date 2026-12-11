@@ -9,6 +9,7 @@
 // One import for an app: `import HerdrKit` brings in every module of the core.
 @_exported import HerdrConfig
 @_exported import HerdrLayout
+@_exported import HerdrChat
 @_exported import HerdrProtocol
 @_exported import HerdrSession
 @_exported import HerdrTheme

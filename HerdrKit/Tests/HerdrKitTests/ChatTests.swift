@@ -1,0 +1,134 @@
+//
+// ChatTests.swift
+// Herdr Plus
+//
+// Created on 2026-12-11.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import XCTest
+@testable import HerdrChat
+
+/// Tests for reading an agent's conversation file into chat entries.
+final class ChatTests: XCTestCase {
+    /// Lines in the shape Claude Code writes them.
+    private let lines = [
+        #"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"Fix the login bug"},"uuid":"u1","timestamp":"2026-12-11T10:00:00.123Z"}"#,
+        #"{"parentUuid":"u1","isSidechain":false,"message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"}]},"type":"assistant","uuid":"a0","timestamp":"2026-12-11T10:00:01.000Z"}"#,
+        #"{"parentUuid":"a0","isSidechain":false,"message":{"role":"assistant","content":[{"type":"text","text":"I will look at **login.swift**."}]},"type":"assistant","uuid":"a1","timestamp":"2026-12-11T10:00:02.000Z"}"#,
+        #"{"parentUuid":"a1","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"swift test\necho done","description":"Run the tests"}}]},"type":"assistant","uuid":"a2"}"#,
+        #"{"parentUuid":"a2","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/Users/me/app/Sources/login.swift","old_string":"a == b","new_string":"a != b"}}]},"type":"assistant","uuid":"a3"}"#,
+        #"{"parentUuid":"a3","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"2 tests passed"}]},"uuid":"u2"}"#,
+        #"{"parentUuid":"u2","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"t2","type":"tool_result","content":[{"type":"text","text":"File not found"}],"is_error":true}]},"uuid":"u3"}"#,
+        #"{"parentUuid":"u3","isSidechain":true,"type":"user","message":{"role":"user","content":"a helper agent's task"},"uuid":"s1"}"#,
+        #"{"parentUuid":"u3","isSidechain":false,"isMeta":true,"type":"user","message":{"role":"user","content":"a note the program wrote"},"uuid":"m1"}"#,
+        #"{"parentUuid":"u3","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"},"uuid":"u4"}"#,
+        #"{"parentUuid":"u4","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"Thanks<system-reminder>hidden</system-reminder>"},{"type":"image","source":{}}]},"uuid":"u5"}"#,
+        #"{"type":"api-request","sessionId":"x","params":{"big":"record"}}"#,
+        "this line is not JSON",
+    ]
+
+    /// The conversation comes out in order, with the records a person never sees left out.
+    func testClaudeTranscriptEntries() {
+        var reader = ClaudeTranscript()
+        reader.ingest(text: lines.joined(separator: "\n"))
+        let kinds = reader.items.map(\.kind)
+        XCTAssertEqual(kinds.count, 7)
+        XCTAssertEqual(kinds[0], .user("Fix the login bug"))
+        XCTAssertEqual(kinds[1], .assistant("I will look at **login.swift**."))
+        guard case .tool(let bash) = kinds[2], case .tool(let edit) = kinds[3] else { return XCTFail("tools missing") }
+        XCTAssertEqual(bash.name, "Bash")
+        XCTAssertEqual(bash.summary, "Run the tests")
+        XCTAssertEqual(bash.detail, "swift test\necho done")
+        XCTAssertEqual(bash.result, "2 tests passed")
+        XCTAssertFalse(bash.failed)
+        XCTAssertEqual(edit.summary, "Sources/login.swift")
+        XCTAssertEqual(edit.removed, "a == b")
+        XCTAssertEqual(edit.added, "a != b")
+        XCTAssertEqual(edit.result, "File not found")
+        XCTAssertTrue(edit.failed)
+        XCTAssertEqual(kinds[4], .command("/clear"))
+        XCTAssertEqual(kinds[5], .user("Thanks"))
+        XCTAssertEqual(kinds[6], .user("[Image]"))
+        XCTAssertNotNil(reader.items[0].time)
+    }
+
+    /// Reading the same lines twice, or in two parts, gives the same entries once.
+    func testClaudeTranscriptInParts() {
+        var whole = ClaudeTranscript()
+        whole.ingest(text: lines.joined(separator: "\n"))
+        var parts = ClaudeTranscript()
+        parts.ingest(text: lines[0..<5].joined(separator: "\n"))
+        guard case .tool(let pending) = parts.items[2].kind else { return XCTFail("tool missing") }
+        XCTAssertFalse(pending.finished)
+        parts.ingest(text: lines[3...].joined(separator: "\n"))
+        XCTAssertEqual(parts.items, whole.items)
+    }
+
+    /// Long tool output is cut, and unknown tools still show something useful.
+    func testToolSummaries() {
+        let long = String(repeating: "x", count: ClaudeTranscript.textLimit + 50)
+        XCTAssertTrue(ClaudeTranscript.cut(long).hasSuffix("(50 more characters)"))
+        let unknown = ClaudeTranscript.toolCall(id: "1", name: "mcp__github__create_issue", input: ["title": "Bug"])
+        XCTAssertEqual(unknown.name, "github · create_issue")
+        XCTAssertEqual(unknown.summary, "Bug")
+        let grep = ClaudeTranscript.toolCall(id: "2", name: "Grep", input: ["pattern": "TODO", "path": "/a/b/c/d"])
+        XCTAssertEqual(grep.summary, "TODO  in c/d")
+    }
+
+    /// The header the read prints is understood, and anything else is refused.
+    func testParseChunk() {
+        XCTAssertEqual(ChatFeed.parse("HPCHAT abc 120 more\nline1\nline2\n"), ChatChunk(session: "abc", size: 120, full: false, body: "line1\nline2\n"))
+        XCTAssertEqual(ChatFeed.parse("HPCHAT - 0 full\n"), ChatChunk(session: nil, size: 0, full: true, body: ""))
+        XCTAssertNil(ChatFeed.parse("sh: no such file"))
+        XCTAssertNil(ChatFeed.parse(""))
+    }
+
+    /// The read runs in a real shell against a made-up home folder: first the end of the
+    /// file, then only what was added, then the whole end again when the conversation changes.
+    func testReadScriptAgainstFiles() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("hp-chat-\(UUID().uuidString)")
+        let sessions = home.appendingPathComponent(".claude/sessions"), project = home.appendingPathComponent(".claude/projects/-tmp-app")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        /// Runs the read the way the machine would and returns what it printed.
+        func read(conversation: String?, offset: Int) throws -> ChatChunk? {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", ChatFeed.script(pid: 4242, conversation: conversation, offset: offset)]
+            process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+            process.standardOutput = pipe
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return ChatFeed.parse(String(decoding: data, as: UTF8.self))
+        }
+
+        XCTAssertEqual(try read(conversation: nil, offset: 0), ChatChunk(session: nil, size: 0, full: true, body: ""))
+
+        try #"{"pid":4242,"sessionId":"conv-1","cwd":"/tmp/app"}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try read(conversation: nil, offset: 0), ChatChunk(session: "conv-1", size: 0, full: true, body: ""))
+
+        let file = project.appendingPathComponent("conv-1.jsonl")
+        let first = lines[0] + "\n" + lines[11] + "\n"
+        try first.write(to: file, atomically: true, encoding: .utf8)
+        let one = try XCTUnwrap(try read(conversation: nil, offset: 0))
+        XCTAssertEqual(one, ChatChunk(session: "conv-1", size: first.utf8.count, full: true, body: lines[0] + "\n"))
+
+        let handle = try FileHandle(forWritingTo: file)
+        handle.seekToEndOfFile()
+        handle.write((lines[2] + "\n").data(using: .utf8)!)
+        try handle.close()
+        let two = try XCTUnwrap(try read(conversation: "conv-1", offset: one.size))
+        XCTAssertEqual(two, ChatChunk(session: "conv-1", size: first.utf8.count + lines[2].utf8.count + 1, full: false, body: lines[2] + "\n"))
+        let none = try XCTUnwrap(try read(conversation: "conv-1", offset: two.size))
+        XCTAssertEqual(none, ChatChunk(session: "conv-1", size: two.size, full: false, body: ""))
+
+        try #"{"pid":4242,"sessionId":"conv-2"}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        try (lines[9] + "\n").write(to: project.appendingPathComponent("conv-2.jsonl"), atomically: true, encoding: .utf8)
+        let three = try XCTUnwrap(try read(conversation: "conv-1", offset: two.size))
+        XCTAssertEqual(three, ChatChunk(session: "conv-2", size: lines[9].utf8.count + 1, full: true, body: lines[9] + "\n"))
+    }
+}
