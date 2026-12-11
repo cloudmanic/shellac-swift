@@ -214,6 +214,7 @@ Not live yet. These steps touch live accounts and the public website, so they wa
 2. Run `server/setup-stripe.sh` with that account's key.
 3. Host `server/` (it has a Dockerfile) and send `/buy` and `/buy/thanks` on the website to it.
 4. Upload `site/`, the zip, and `dist/appcast.xml`.
-5. **The product name.** "Herdr" is another company's name. Also, herdrplus.com now describes a different, free product.
+
+Decided: the name stays "Herdr Plus". The owner already publishes a product under this name at herdrplus.com, so the app follows it. The download page says that Herdr Core is a separate project.
 
 Keys kept outside the repo, in `~/.config/herdr-plus/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
