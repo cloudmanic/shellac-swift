@@ -251,8 +251,15 @@ struct MachineSettingsRow: View {
                 .padding(6)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             }
-            Button(machine.isLocal ? "Open the Setting" : "Open the Setting on \(machine.name)") {
-                model.cores.openDiskAccessSetting(session: model.session(machine.id))
+            Text("4. Come back here. This note goes away by itself in a few seconds. If it stays, restart Herdr Core. Your terminals keep running.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(machine.isLocal ? "Open the Setting" : "Open the Setting on \(machine.name)") {
+                    model.cores.openDiskAccessSetting(session: model.session(machine.id))
+                }
+                Spacer()
+                Button("Restart Herdr Core") { Task { await model.cores.restart(machine, session: model.session(machine.id)) } }
             }
         }
         .padding(10)

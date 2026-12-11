@@ -90,6 +90,22 @@ final class CoreManager: ObservableObject {
         if facts[machineID] != next { facts[machineID] = next }
     }
 
+    /// Restarts Core on a machine and connects again. macOS gives new access only to a
+    /// program that starts after the access was given.
+    func restart(_ machine: MachineConfig, session: MachineSession?) async {
+        guard working[machine.id] == nil else { return }
+        working[machine.id] = "Restarting Herdr Core…"
+        failures[machine.id] = nil
+        do {
+            try await CoreInstaller.restart(on: machine.sshHost.map { .ssh(host: $0) } ?? .local, session: machine.session)
+            try? await Task.sleep(for: .seconds(1))
+            session?.forceReconnect()
+        } catch {
+            failures[machine.id] = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        }
+        working[machine.id] = nil
+    }
+
     /// Opens the Full Disk Access list on a Mac's own screen.
     func openDiskAccessSetting(session: MachineSession?) {
         Task { _ = try? await session?.exec(line: "open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'", timeout: 10) }

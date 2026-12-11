@@ -42,12 +42,30 @@ public enum CoreInstaller {
     #if os(macOS)
     /// The program and arguments that run the install line on a target. A remote machine
     /// is reached with the same `ssh` the connection uses, so it needs no other access.
-    public static func command(for target: MachineTarget, extraOptions: [String] = []) -> (executable: URL, arguments: [String]) {
+    public static func command(for target: MachineTarget, line: String = installLine, extraOptions: [String] = []) -> (executable: URL, arguments: [String]) {
         switch target {
         case .local:
-            return (URL(fileURLWithPath: "/bin/sh"), ["-c", installLine])
+            return (URL(fileURLWithPath: "/bin/sh"), ["-c", line])
         case .ssh(let host):
-            return (URL(fileURLWithPath: "/usr/bin/ssh"), ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"] + extraOptions + [host, installLine])
+            return (URL(fileURLWithPath: "/usr/bin/ssh"), ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"] + extraOptions + [host, line])
+        }
+    }
+
+    /// The shell line that restarts Core. Running terminals keep running through it.
+    public static func restartLine(session: String?) -> String {
+        var line = "PATH=\"$HOME/.local/bin:$PATH\"; "
+        if let session, !session.isEmpty { line += "HC_SESSION='\(session)' " }
+        return line + "hc server restart"
+    }
+
+    /// Restarts Core on a target. It runs beside Core, not through it, because Core
+    /// ends everything it started when it stops.
+    public static func restart(on target: MachineTarget, session: String?) async throws {
+        let extra = (ProcessInfo.processInfo.environment["HERDR_PLUS_SSH_OPTIONS"] ?? "").split(separator: " ").map(String.init)
+        let (executable, arguments) = command(for: target, line: restartLine(session: session), extraOptions: extra)
+        let result = try await run(executable: executable, arguments: arguments, timeout: 60)
+        guard result.code == 0 else {
+            throw CoreInstallError(result.output.split(separator: "\n").last.map(String.init) ?? "Herdr Core did not restart.")
         }
     }
 

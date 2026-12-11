@@ -106,5 +106,7 @@ final class FileTests: XCTestCase {
         XCTAssertEqual(Array(remote.arguments.suffix(2)), ["box", CoreInstaller.installLine])
         XCTAssertTrue(remote.arguments.contains("BatchMode=yes"))
         XCTAssertEqual(CoreInstaller.command(for: .local).arguments, ["-c", CoreInstaller.installLine])
+        XCTAssertEqual(CoreInstaller.restartLine(session: nil), "PATH=\"$HOME/.local/bin:$PATH\"; hc server restart")
+        XCTAssertEqual(CoreInstaller.restartLine(session: "work"), "PATH=\"$HOME/.local/bin:$PATH\"; HC_SESSION='work' hc server restart")
     }
 }
