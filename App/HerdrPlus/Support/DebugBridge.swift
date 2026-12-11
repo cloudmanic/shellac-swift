@@ -118,6 +118,13 @@ final class DebugBridge {
             for machine in model.machines {
                 if let terminal = model.store(machine.id)?.unsortedTerminals.first(where: { $0.address == arg }) { model.open(terminal: terminal, machineID: machine.id) }
             }
+        case "key":
+            // Sends one key press by its key code, the way the keyboard does, so that the
+            // app's own key monitors see it.
+            if let code = UInt16(arg), let window = NSApp.keyWindow,
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) {
+                NSApp.sendEvent(event)
+            }
         case "chat": model.toggleChat()
         case "chat-paste-image":
             // Pastes a picture file into the chat box with a real Command-V key event. The

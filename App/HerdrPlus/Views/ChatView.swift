@@ -77,7 +77,7 @@ struct ChatPaneView: View {
     let paneID: String
     let terminal: CoreTerminal
     @ObservedObject var feed: ChatFeed
-    @State private var draft = ""
+    @StateObject private var input = ChatComposer()
     @State private var pending: [PendingMessage] = []
     @State private var attachments: [ChatAttachment] = []
     @State private var attachError: String?
@@ -107,6 +107,8 @@ struct ChatPaneView: View {
             return .handled
         })
         .onAppear { follow(pid); watchPaste() }
+        .task(id: terminal.currentDirectory) { await loadCommands() }
+        .onChange(of: input.draft) { _, text in if text == "/" { Task { await loadCommands() } } }
         .onChange(of: composing) { _, on in if on { model.paneFocused(machineID: ref.machineID, paneID: paneID) } }
         .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
         .onChange(of: pid) { _, new in follow(new) }
@@ -117,6 +119,11 @@ struct ChatPaneView: View {
             if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
             pasteMonitor = nil
         }
+    }
+
+    /// Reads the slash commands of the machine and folder the agent works in.
+    private func loadCommands() async {
+        await input.load(session: model.session(ref.machineID), folder: terminal.currentDirectory)
     }
 
     /// Points the reader at the agent and starts it. With no agent it keeps what it has.
@@ -218,7 +225,7 @@ struct ChatPaneView: View {
     /// The box the person types in, with the pictures waiting to be sent above it. Return
     /// sends; Option-Return starts a new line.
     private var composer: some View {
-        let ready = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        let ready = !input.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
             if let attachError {
                 Label(attachError, systemImage: "exclamationmark.triangle.fill")
@@ -235,7 +242,7 @@ struct ChatPaneView: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message Claude Code", text: $draft, axis: .vertical)
+                TextField("Message Claude Code", text: $input.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...10)
                     .focused($composing)
@@ -261,6 +268,13 @@ struct ChatPaneView: View {
                 .foregroundStyle(SwiftUI.Color(ready ? theme.interface.accent : theme.interface.textTertiary))
                 .disabled(!ready)
                 .help("Send")
+            }
+            .overlay(alignment: .topLeading) {
+                if input.isOpen {
+                    SlashMenu(composer: input, pick: accept)
+                        .frame(maxWidth: 560)
+                        .offset(y: -(SlashMenu.height(rows: input.suggestions.count) + 8))
+                }
             }
         }
         .frame(maxWidth: column)
@@ -302,16 +316,18 @@ struct ChatPaneView: View {
         composing = true
     }
 
-    /// Catches Paste while this chat box has the keyboard and the clipboard holds a picture.
-    /// A text box pastes only text, so without this a pasted picture would do nothing.
+    /// Catches keys while this chat box has the keyboard: the keys of the command list, and
+    /// Paste when the clipboard holds a picture. A text box pastes only text, so without this
+    /// a pasted picture would do nothing.
     private func watchPaste() {
         guard pasteMonitor == nil else { return }
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.charactersIgnoringModifiers == "v",
-                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                  let window = event.window, window.firstResponder is NSText, window.attachedSheet == nil,
+            guard let window = event.window, window.firstResponder is NSText, window.attachedSheet == nil,
                   model.isCurrentPane(machineID: ref.machineID, paneID: paneID),
                   model.isChat(machineID: ref.machineID, paneID: paneID) else { return event }
+            if menuKey(event) { return nil }
+            guard event.charactersIgnoringModifiers == "v",
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return event }
             let found = ChatAttachment.fromPasteboard()
             guard !found.isEmpty else { return event }
             attach(found)
@@ -352,12 +368,16 @@ struct ChatPaneView: View {
     /// Sends what is in the box. The message shows at once, faded, until the agent's own
     /// conversation shows it.
     private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = input.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let pictures = attachments
         guard !text.isEmpty || !pictures.isEmpty else { return }
-        draft = ""
+        input.draft = ""
         attachments = []
         attachError = nil
+        if text.hasPrefix("/"), pictures.isEmpty {
+            run(command: text)
+            return
+        }
         let waiting = pending.filter { $0.error == nil }.count
         let message = PendingMessage(text: text, attachments: pictures, showsAfter: personEntries + waiting)
         pending.append(message)
@@ -369,6 +389,70 @@ struct ChatPaneView: View {
                 if let index = pending.firstIndex(where: { $0.id == message.id }) { pending[index].error = "Not sent. \(reason)" }
             }
         }
+    }
+
+    /// Sends a slash command. The agent does not record a command as a message, so no faded
+    /// copy is shown. A command that opens a screen or asks a question in the terminal shows
+    /// the terminal, because the person must answer there.
+    private func run(command text: String) {
+        let name = String(text.dropFirst().prefix { !$0.isWhitespace })
+        let alone = text == "/" + name
+        if name == "clear" { pending = [] }
+        Task {
+            do {
+                try await model.sendChat(text, machineID: ref.machineID, paneID: paneID)
+                var screen = alone && input.command(named: name)?.opensScreen == true
+                // A command can also ask a question in the terminal, which the list of known
+                // commands cannot tell. The agent needs a moment to draw it.
+                if !screen {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    screen = await model.agentShowsDialog(machineID: ref.machineID, paneID: paneID)
+                }
+                if screen { model.setChat(false, machineID: ref.machineID, paneID: paneID) }
+            } catch {
+                let reason = (error as? RPCError)?.message ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                attachError = "Not sent. \(reason)"
+            }
+        }
+    }
+
+    /// Takes a row of the command list. A row that needs nothing more is sent. Other rows are
+    /// put in the box for the person to finish. A name that was already typed in full is sent
+    /// as it is.
+    private func accept(_ row: ChatComposer.Suggestion) {
+        let whole = row.fill.trimmingCharacters(in: .whitespaces)
+        if row.runs || input.draft == whole {
+            input.draft = whole
+            send()
+        } else {
+            fill(row.fill)
+        }
+    }
+
+    /// Puts text in the box with the caret after it. The text view keeps its old caret place
+    /// when the text is set from code, so the caret is moved once the view has the new text.
+    private func fill(_ text: String) {
+        input.draft = text
+        DispatchQueue.main.async {
+            guard let view = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+            view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+        }
+    }
+
+    /// Handles the keys of the command list while it is open: the arrows move the mark, Tab
+    /// completes the name, Return takes the row, Escape closes the list. Returns true when the
+    /// key was used.
+    private func menuKey(_ event: NSEvent) -> Bool {
+        guard input.isOpen, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+        switch event.keyCode {
+        case 126: input.move(-1)
+        case 125: input.move(1)
+        case 48: if let row = input.current { fill(row.runs && !row.fill.contains(" ") ? row.fill + " " : row.fill) }
+        case 36, 76: if let row = input.current { accept(row) }
+        case 53: input.dismiss()
+        default: return false
+        }
+        return true
     }
 
     /// How many messages from the person the conversation shows. A message with pictures

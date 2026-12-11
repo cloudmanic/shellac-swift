@@ -464,6 +464,17 @@ final class AppModel: ObservableObject {
         controller.pressReturn()
     }
 
+    /// True when the agent's terminal shows a screen that waits for a key, such as a list to
+    /// pick from or a yes-or-no question. Core does not report these, so the footer that the
+    /// agent draws under every such screen is looked for.
+    func agentShowsDialog(machineID: String, paneID: String) async -> Bool {
+        guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID),
+              let answer = try? await session.call("terminal.read", ["terminal": .string(terminal.address)]),
+              let screen = answer["text"]?.stringValue else { return false }
+        let foot = screen.split(separator: "\n").suffix(6).joined(separator: "\n").lowercased()
+        return ["to confirm", "esc to cancel", "esc to close", "esc to exit", "esc to go back", "to select"].contains { foot.contains($0) }
+    }
+
     /// Presses the agent's stop key.
     func interruptAgent(machineID: String, paneID: String) {
         guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { return }

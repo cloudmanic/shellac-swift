@@ -145,4 +145,74 @@ final class ChatTests: XCTestCase {
         let three = try XCTUnwrap(try read(conversation: "conv-1", offset: two.size))
         XCTAssertEqual(three, ChatChunk(session: "conv-2", size: lines[9].utf8.count + 1, full: true, body: lines[9] + "\n"))
     }
+
+    /// Command and skill files become commands, with the name from the file's place and the
+    /// description from the top of the file.
+    func testCommandFilesAreRead() {
+        let output = [
+            "HPCMD\tuser\t/Users/me/.claude/commands/ship.md",
+            "---", "description: \"Ship the branch\"", "argument-hint: [branch]", "---", "Do it.",
+            "HPCMD\tuser\t/Users/me/.claude/skills/short/SKILL.md",
+            "---", "name: tldr", "description: >", "  A short", "  summary.", "---",
+            "HPCMD\tplugin\t/Users/me/.claude/plugins/cache/market/stripe/1.2.0/skills/test-cards/SKILL.md",
+            "---", "name: test-cards", "description: Card numbers for tests", "---",
+            "HPCMD\tproject\t/work/app/.claude/commands/deploy.md",
+            "# Deploy the app", "",
+            "HPCMD\tuser\t/Users/me/.claude/skills/hidden/SKILL.md",
+            "---", "name: hidden", "user-invocable: false", "---",
+        ].joined(separator: "\n")
+        let found = ClaudeCommands.parse(output)
+        XCTAssertEqual(found.map(\.name), ["ship", "tldr", "stripe:test-cards", "deploy"])
+        XCTAssertEqual(found[0].description, "Ship the branch")
+        XCTAssertEqual(found[0].argumentHint, "[branch]")
+        XCTAssertEqual(found[1].description, "A short summary.")
+        XCTAssertEqual(found[2].source, .plugin)
+        XCTAssertEqual(found[3].description, "Deploy the app")
+    }
+
+    /// What the person typed picks the commands: names that start with it are first.
+    func testCommandMatching() {
+        let all = ClaudeCommands.merged(found: [SlashCommand("stripe:test-cards", "", source: .plugin), SlashCommand("clear", "A file with the name of a built-in command", source: .user)])
+        XCTAssertEqual(all.filter { $0.name == "clear" }.map(\.source), [.builtIn])
+        XCTAssertEqual(ClaudeCommands.matches("", in: all).count, all.count)
+        XCTAssertEqual(ClaudeCommands.matches("cl", in: all).first?.name, "clear")
+        XCTAssertEqual(ClaudeCommands.matches("MOD", in: all).first?.name, "model")
+        XCTAssertEqual(ClaudeCommands.matches("test", in: all).first?.name, "stripe:test-cards")
+        XCTAssertTrue(ClaudeCommands.matches("zzzz", in: all).isEmpty)
+    }
+
+    /// The search for command files runs in a real shell against a made-up home folder.
+    func testCommandScriptAgainstFiles() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("hp-cmd-\(UUID().uuidString)")
+        let work = home.appendingPathComponent("work/app/src")
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        /// Writes a file and the folders above it.
+        func write(_ path: String, _ text: String) throws {
+            let url = home.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try write(".claude/commands/ship.md", "---\ndescription: Ship it\n---\n")
+        try write(".claude/skills/tldr/SKILL.md", "---\nname: tldr\ndescription: Short\n---\n")
+        try write(".claude/skills/tldr/notes.md", "Not a command.")
+        try write("work/app/.claude/commands/it's.md", "Deploy")
+        try write("work/app/.claude/commands/deploy.md", "Deploy")
+        let plugin = home.appendingPathComponent(".claude/plugins/cache/market/tools/1.0.0").path
+        try write(".claude/plugins/cache/market/tools/1.0.0/commands/lint.md", "Lint")
+        try write(".claude/plugins/cache/market/unused/1.0.0/commands/old.md", "Old")
+        try write(".claude/plugins/installed_plugins.json", "{\n \"plugins\": {\n  \"tools@market\": [ {\n   \"installPath\": \"\(plugin)\",\n   \"version\": \"1.0.0\" } ] } }\n")
+
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", ClaudeCommands.script(cwd: work.path)]
+        process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let names = ClaudeCommands.parse(String(decoding: data, as: UTF8.self)).map(\.name).sorted()
+        XCTAssertEqual(names, ["deploy", "it's", "ship", "tldr", "tools:lint"])
+    }
 }

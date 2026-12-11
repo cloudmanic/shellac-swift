@@ -1,0 +1,168 @@
+//
+//  SlashMenu.swift
+//  Herdr Plus
+//
+//  Created on 2026-12-11.
+//  Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import HerdrKit
+import SwiftUI
+
+/// What the person is typing in a chat box, and the slash commands that fit it. It is an
+/// object and not view state, so that a key press always reads the text as it is now.
+@MainActor
+final class ChatComposer: ObservableObject {
+    /// One row of the pop-up list.
+    struct Suggestion: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let hint: String
+        let detail: String
+        /// What the chat box holds after this row is picked.
+        let fill: String
+        /// True when picking the row sends it. False when the person still has to type
+        /// something after it.
+        let runs: Bool
+    }
+
+    @Published var draft = "" {
+        didSet { if draft != oldValue { refresh() } }
+    }
+    @Published private(set) var suggestions: [Suggestion] = []
+    @Published private(set) var selected = 0
+
+    private var commands = ClaudeCommands.merged(found: [])
+    /// The text for which the person closed the list with Escape.
+    private var closedFor: String?
+    private var loadedAt: Date?
+    private var loadedFolder: String?
+    private var loading = false
+
+    var isOpen: Bool { !suggestions.isEmpty }
+    var current: Suggestion? { suggestions.indices.contains(selected) ? suggestions[selected] : nil }
+
+    /// The command with this name, if it is a known one.
+    func command(named name: String) -> SlashCommand? {
+        commands.first { $0.name == name }
+    }
+
+    /// Works out the list for the text in the box. While the name is typed the list holds
+    /// commands. After the name, it holds the command's values, when it has a fixed set.
+    private func refresh() {
+        var rows: [Suggestion] = []
+        if draft.hasPrefix("/"), draft != closedFor {
+            let body = draft.dropFirst()
+            if !body.contains(where: \.isWhitespace) {
+                rows = ClaudeCommands.matches(String(body), in: commands).map { command in
+                    let takesMore = !command.argumentHint.isEmpty || !command.choices.isEmpty
+                    return Suggestion(id: command.name, title: "/" + command.name, hint: command.argumentHint, detail: command.description, fill: "/" + command.name + (takesMore ? " " : ""), runs: !takesMore)
+                }
+            } else if let space = body.firstIndex(of: " "), let command = command(named: String(body[..<space])) {
+                let typed = body[body.index(after: space)...].lowercased()
+                if !typed.contains(where: \.isWhitespace) {
+                    rows = command.choices.filter { $0.hasPrefix(typed) }.map {
+                        Suggestion(id: $0, title: $0, hint: "", detail: "", fill: "/\(command.name) \($0)", runs: true)
+                    }
+                }
+            }
+        }
+        if draft != closedFor { closedFor = nil }
+        if rows != suggestions {
+            suggestions = rows
+            selected = 0
+        }
+    }
+
+    /// Moves the marked row up or down, and goes round at the ends.
+    func move(_ by: Int) {
+        guard !suggestions.isEmpty else { return }
+        selected = (selected + by + suggestions.count) % suggestions.count
+    }
+
+    /// Closes the list until the text changes.
+    func dismiss() {
+        closedFor = draft
+        refresh()
+    }
+
+    /// Reads the command and skill files of the machine the agent runs on. They change
+    /// seldom, so a list that is less than a minute old is kept.
+    func load(session: MachineSession?, folder: String?) async {
+        guard let session, !loading else { return }
+        if let loadedAt, loadedFolder == folder, Date().timeIntervalSince(loadedAt) < 60 { return }
+        loading = true
+        defer { loading = false }
+        guard let result = try? await session.exec(line: ClaudeCommands.script(cwd: folder), timeout: 20) else { return }
+        commands = ClaudeCommands.merged(found: ClaudeCommands.parse(result.stdoutText))
+        loadedAt = Date()
+        loadedFolder = folder
+        refresh()
+    }
+}
+
+/// The list of slash commands that shows above the chat box.
+struct SlashMenu: View {
+    @Environment(\.theme) private var theme
+    @ObservedObject var composer: ChatComposer
+    /// Called when the person clicks a row.
+    let pick: (ChatComposer.Suggestion) -> Void
+
+    private static let rowHeight: CGFloat = 30
+    private static let maxRows = 8
+
+    /// How tall the list is for a number of rows. The chat box uses this to put the list
+    /// above itself.
+    static func height(rows: Int) -> CGFloat {
+        CGFloat(min(rows, maxRows)) * rowHeight + 8
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(composer.suggestions.enumerated()), id: \.element.id) { index, row in
+                        rowView(row, marked: index == composer.selected)
+                            .id(row.id)
+                            .onTapGesture { pick(row) }
+                    }
+                }
+                .padding(4)
+            }
+            .frame(height: Self.height(rows: composer.suggestions.count))
+            .onChange(of: composer.selected) { _, _ in
+                if let id = composer.current?.id { proxy.scrollTo(id) }
+            }
+        }
+        .background(SwiftUI.Color(theme.interface.elevated), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+    }
+
+    /// One row: the command, what to type after it, and what it does.
+    private func rowView(_ row: ChatComposer.Suggestion, marked: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(row.title)
+                .font(.system(size: theme.metrics.uiFontSize, weight: .medium))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+                .lineLimit(1)
+                .layoutPriority(2)
+            if !row.hint.isEmpty {
+                Text(row.hint)
+                    .font(.system(size: theme.metrics.uiFontSize - 1))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
+            Text(row.detail)
+                .font(.system(size: theme.metrics.uiFontSize - 1))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: Self.rowHeight)
+        .background(SwiftUI.Color(theme.interface.selection).opacity(marked ? 1 : 0), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius))
+        .contentShape(Rectangle())
+    }
+}
