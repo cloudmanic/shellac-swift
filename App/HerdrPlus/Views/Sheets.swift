@@ -178,7 +178,7 @@ struct AddMachineSheet: View {
         let valid = !trimmedHost.isEmpty && !trimmedHost.hasPrefix("-") && !trimmedHost.contains(" ")
         SheetFrame(
             title: "Add Machine",
-            subtitle: "Herdr Plus connects with your Mac's own SSH, so anything that works in “ssh” works here: host aliases, keys, agents and jump hosts. Herdr Core must be installed on the machine.",
+            subtitle: "Herdr Plus connects with your Mac's own SSH, so anything that works in “ssh” works here: host aliases, keys, agents and jump hosts. If the machine has no Herdr Core, Herdr Plus installs it there.",
             confirm: "Add", canConfirm: valid
         ) {
             let shown = name.trimmingCharacters(in: .whitespaces)

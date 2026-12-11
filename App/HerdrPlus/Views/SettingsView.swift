@@ -15,11 +15,11 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            TerminalSettings().tabItem { Label("Terminal", systemImage: "terminal") }
-            MachineSettings().tabItem { Label("Machines", systemImage: "server.rack") }
-            LicenseSettings().tabItem { Label("License", systemImage: "checkmark.seal") }
+        TabView(selection: $model.settingsTab) {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            TerminalSettings().tabItem { Label("Terminal", systemImage: "terminal") }.tag("terminal")
+            MachineSettings().tabItem { Label("Machines", systemImage: "server.rack") }.tag("machines")
+            LicenseSettings().tabItem { Label("License", systemImage: "checkmark.seal") }.tag("license")
         }
         .frame(width: 520)
         .preferredColorScheme(model.theme.isDark ? .dark : .light)
@@ -103,7 +103,7 @@ struct TerminalSettings: View {
     }
 }
 
-/// The list of machines, with add, rename and remove.
+/// The list of machines: each one's connection and Herdr Core, with add, rename and remove.
 struct MachineSettings: View {
     @EnvironmentObject private var model: AppModel
     @State private var adding = false
@@ -112,44 +112,140 @@ struct MachineSettings: View {
         Form {
             Section {
                 ForEach(model.machines) { machine in
-                    let phase = model.session(machine.id)?.phase ?? .idle
-                    let info = ConnectionText(phase: phase, machine: machine)
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(machine.name)
-                            Text(machine.sshHost.map { "ssh \($0)" } ?? "Herdr Core on this Mac")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(info.title).font(.callout).foregroundStyle(phase == .connected ? .green : .secondary).lineLimit(1)
-                        Menu {
-                            Button("Rename…") {
-                                model.sheet = .textPrompt(TextPrompt(title: "Rename Machine", placeholder: "Name", initial: machine.name) { model.renameMachine(machine.id, to: $0) })
-                                NSApp.mainWindow?.makeKeyAndOrderFront(nil)
-                            }
-                            Button("Reconnect") { model.session(machine.id)?.forceReconnect() }
-                            if !machine.isLocal {
-                                Divider()
-                                Button("Remove", role: .destructive) { model.removeMachine(machine.id) }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                    }
+                    MachineSettingsRow(machine: machine)
                 }
             } footer: {
                 Text("Removing a machine only forgets it here. Its terminals keep running.")
             }
             Section {
                 Button("Add Machine…") { adding = true }
+            } footer: {
+                if let latest = model.cores.latest { Text("The newest Herdr Core is \(latest).") }
             }
         }
         .formStyle(.grouped)
+        .task { await model.cores.checkLatest() }
         .sheet(isPresented: $adding) {
             AddMachineSheet().environmentObject(model)
         }
+    }
+}
+
+/// One machine in the Machines settings: what it is, how its connection is, which Herdr
+/// Core it runs, and the buttons to install or update that Core.
+struct MachineSettingsRow: View {
+    @EnvironmentObject private var model: AppModel
+    let machine: MachineConfig
+
+    var body: some View {
+        let session = model.session(machine.id)
+        let phase = session?.phase ?? .idle
+        let info = ConnectionText(phase: phase, machine: machine)
+        let working = model.cores.working[machine.id]
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(machine.name)
+                    Text(machine.sshHost.map { "ssh \($0)" } ?? "Herdr Core on this Mac")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(info.title).font(.callout).foregroundStyle(phase == .connected ? .green : .secondary).lineLimit(1)
+                menu
+            }
+            if let working {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(working).font(.callout).foregroundStyle(.secondary)
+                }
+            } else if case .waiting(.coreMissing, _) = phase {
+                HStack {
+                    Text("Herdr Core is not installed on this machine.").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Install Herdr Core") { run(updating: false) }
+                }
+            } else if phase == .connected, let version = session?.hello?.version {
+                HStack {
+                    if model.cores.isOutdated(session), let latest = model.cores.latest {
+                        Label("Herdr Core \(version). Version \(latest) is ready.", systemImage: "arrow.up.circle.fill").font(.callout)
+                        Spacer()
+                        Button("Update") { run(updating: true) }
+                    } else {
+                        Text(model.cores.latest == nil ? "Herdr Core \(version)" : "Herdr Core \(version) is up to date.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            } else if let detail = info.detail {
+                Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            if let failure = model.cores.failures[machine.id], working == nil {
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !model.state.macNoticeDone.contains(machine.id) {
+                macNotice(facts)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// Rename, reconnect and remove.
+    private var menu: some View {
+        Menu {
+            Button("Rename…") {
+                model.sheet = .textPrompt(TextPrompt(title: "Rename Machine", placeholder: "Name", initial: machine.name) { model.renameMachine(machine.id, to: $0) })
+                NSApp.mainWindow?.makeKeyAndOrderFront(nil)
+            }
+            Button("Reconnect") { model.session(machine.id)?.forceReconnect() }
+            if model.session(machine.id)?.phase == .connected {
+                Button("Install Herdr Core Again") { run(updating: true) }
+            }
+            if !machine.isLocal {
+                Divider()
+                Button("Remove", role: .destructive) { model.removeMachine(machine.id) }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    /// What a Mac needs once: macOS asks on that Mac's own screen before a program reads
+    /// Desktop, Documents or Downloads, and an agent waits until someone answers.
+    private func macNotice(_ facts: CoreManager.Facts) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(machine.isLocal ? "Allow this Mac's folders once" : "\(machine.name) is a Mac: allow its folders once").font(.callout.weight(.medium))
+            Text("macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and the agent waits until someone answers. Give Herdr Core Full Disk Access on that Mac and it does not ask again. In the list, press + and pick this file:")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !facts.corePath.isEmpty {
+                Text(facts.corePath)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            }
+            HStack {
+                Button(machine.isLocal ? "Open the Setting" : "Open the Setting on \(machine.name)") {
+                    model.cores.openDiskAccessSetting(session: model.session(machine.id))
+                }
+                Spacer()
+                Button("Done") { model.state.macNoticeDone.append(machine.id) }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// Installs or updates Herdr Core on this machine.
+    private func run(updating: Bool) {
+        Task { await model.cores.install(machine, session: model.session(machine.id), updating: updating) }
     }
 }

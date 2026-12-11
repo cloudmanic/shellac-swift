@@ -264,39 +264,77 @@ struct UnsortedRow: View {
     }
 }
 
-/// The strip at the bottom of the sidebar that shows each machine's connection.
+/// The strip at the bottom of the sidebar: each machine's connection, a notice when a
+/// machine's Herdr Core is old, and the button that opens Settings.
 struct MachineStrip: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
-            VStack(spacing: 1) {
-                ForEach(model.machines) { machine in
-                    MachineRow(machine: machine)
+            if !model.outdatedMachines.isEmpty { updateNotice }
+            HStack(alignment: .bottom, spacing: 4) {
+                VStack(spacing: 1) {
+                    ForEach(model.machines) { machine in
+                        MachineRow(machine: machine) { show("machines") }
+                    }
                 }
+                IconButton(symbol: "gearshape", help: "Settings  ⌘,", size: 24) { show("general") }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
         }
     }
+
+    /// One line that says a newer Herdr Core is ready. A click opens the Machines settings.
+    private var updateNotice: some View {
+        let names = model.outdatedMachines.map(\.name)
+        return Button { show("machines") } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+                Text(names.count == 1 ? "Herdr Core update for \(names[0])" : "Herdr Core update for \(names.count) machines")
+                    .font(.system(size: theme.metrics.uiFontSize - 1))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .help("Open the Machines settings to update")
+    }
+
+    /// Opens the Settings window on one of its tabs.
+    private func show(_ tab: String) {
+        model.settingsTab = tab
+        openSettings()
+    }
 }
 
-/// One machine in the bottom strip.
+/// One machine in the bottom strip. A click opens the Machines settings, where the
+/// machine's state and its Herdr Core are shown in full.
 struct MachineRow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let machine: MachineConfig
-    @State private var showing = false
+    let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         let phase = model.session(machine.id)?.phase ?? .idle
         let info = ConnectionText(phase: phase, machine: machine)
+        let working = model.cores.working[machine.id]
         HStack(spacing: 8) {
             Group {
-                if info.busy {
+                if info.busy || working != nil {
                     ProgressView().controlSize(.mini)
                 } else {
                     Circle().fill(phase == .connected ? SwiftUI.Color(theme.status.done) : SwiftUI.Color(theme.status.blocked)).frame(width: 7, height: 7)
@@ -314,30 +352,11 @@ struct MachineRow: View {
         .background(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius).fill(SwiftUI.Color(theme.interface.hover).opacity(hovering ? 1 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { showing = true }
-        .popover(isPresented: $showing, arrowEdge: .trailing) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(machine.name).font(.headline)
-                Text(machine.sshHost.map { "ssh \($0)" } ?? "This Mac")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                Text(info.title)
-                if let detail = info.detail {
-                    Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-                if let hello = model.session(machine.id)?.hello, phase == .connected {
-                    Text("Herdr Core \(hello.version) · \(model.session(machine.id)?.terminals.count ?? 0) terminals")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                if phase != .connected {
-                    Button("Try Now") { model.session(machine.id)?.reconnectNow() }
-                }
-            }
-            .padding(14)
-            .frame(width: 300, alignment: .leading)
-        }
+        .onTapGesture(perform: action)
+        .help("\(machine.name): \(working ?? info.title)")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(machine.name): \(info.title)")
+        .accessibilityLabel("\(machine.name): \(working ?? info.title)")
+        .accessibilityAddTraits(.isButton)
     }
 }
 

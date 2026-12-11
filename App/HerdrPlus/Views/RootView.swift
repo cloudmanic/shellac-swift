@@ -46,7 +46,16 @@ struct WelcomeView: View {
                         .textSelection(.enabled)
                         .padding(8)
                         .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: 6))
-                    Text("Run this in Terminal, or add a remote machine that has it.")
+                    if let local, let working = model.cores.working[local.id] {
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(working) }
+                    } else if let local {
+                        Button("Install Herdr Core") { Task { await model.cores.install(local, session: model.session(local.id), updating: false) } }
+                            .controlSize(.large)
+                    }
+                    if let local, let failure = model.cores.failures[local.id] {
+                        Text(failure).font(.system(size: 12)).foregroundStyle(SwiftUI.Color(theme.status.error))
+                    }
+                    Text("The button runs the line above. You can also add a remote machine.")
                         .font(.system(size: 12))
                         .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
                 }

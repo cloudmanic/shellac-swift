@@ -113,6 +113,13 @@ final class DebugBridge {
             }
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
+        case "snapshot-settings": snapshot(to: arg, settings: true)
+        case "settings":
+            // Opens the Settings window on a tab, the way the sidebar's gear does.
+            model.settingsTab = arg.isEmpty ? "general" : arg
+            if let menu = NSApp.mainMenu?.items.first?.submenu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix("Settings") }) {
+                menu.performActionForItem(at: index)
+            }
         case "open-unsorted":
             // Opens a terminal that is in no space, the way a click on its row does.
             for machine in model.machines {
@@ -169,8 +176,9 @@ final class DebugBridge {
 
     /// Saves a picture of the main window by rendering its layer tree, which needs no
     /// screen-recording permission and works while the display is asleep.
-    private func snapshot(to path: String) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 300 }),
+    private func snapshot(to path: String, settings: Bool = false) {
+        let tabs = ["General", "Terminal", "Machines", "License"]
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 300 && tabs.contains($0.title) == settings }),
               let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { return }
         let scale: CGFloat = 2
         let size = view.bounds.size
@@ -213,6 +221,7 @@ final class DebugBridge {
                 }
             }
         }
+        out += "core latest=\(model.cores.latest ?? "-") outdated=\(model.outdatedMachines.map(\.name).joined(separator: ",")) facts=\(model.cores.facts.map { "\($0.key):mac=\($0.value.isMac):\($0.value.corePath)" }.joined(separator: ",")) working=\(model.cores.working) failures=\(model.cores.failures)\n"
         let files = model.files
         out += "files visible=\(model.state.filePanelVisible) root=\(files.root ?? "-") rows=\(files.rows.map { String(repeating: ">", count: $0.depth) + $0.name }.joined(separator: ",")) results=\(files.results.prefix(5).joined(separator: ",")) open=\(files.open?.path ?? "-") large=\(files.fullScreen) loaded=\(files.loaded)\n"
         out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"

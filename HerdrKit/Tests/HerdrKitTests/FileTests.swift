@@ -8,6 +8,7 @@
 
 import XCTest
 @testable import HerdrFiles
+@testable import HerdrTransport
 
 /// Tests for listing folders, finding files and naming a file's language.
 final class FileTests: XCTestCase {
@@ -86,5 +87,24 @@ final class FileTests: XCTestCase {
         XCTAssertNil(FileBrowser.language(forFile: "LICENSE"))
         XCTAssertTrue(FileBrowser.isPicture("logo.PNG"))
         XCTAssertFalse(FileBrowser.isPicture("logo.svg"))
+    }
+
+    /// Versions are compared as numbers, part by part.
+    func testCoreVersions() {
+        XCTAssertTrue(CoreInstaller.isOlder("0.1.9", than: "0.1.10"))
+        XCTAssertTrue(CoreInstaller.isOlder("hc 0.1.23", than: "0.2.0"))
+        XCTAssertFalse(CoreInstaller.isOlder("0.1.23", than: "0.1.23"))
+        XCTAssertFalse(CoreInstaller.isOlder("0.2.0", than: "0.1.99"))
+        XCTAssertEqual(CoreInstaller.parseLatest(Data(#"{"version":"0.1.23","generation":1}"#.utf8)), "0.1.23")
+        XCTAssertNil(CoreInstaller.parseLatest(Data("oops".utf8)))
+    }
+
+    /// A remote machine gets the install line through ssh, with no question asked.
+    func testCoreInstallCommand() {
+        let remote = CoreInstaller.command(for: .ssh(host: "box"))
+        XCTAssertEqual(remote.executable.path, "/usr/bin/ssh")
+        XCTAssertEqual(Array(remote.arguments.suffix(2)), ["box", CoreInstaller.installLine])
+        XCTAssertTrue(remote.arguments.contains("BatchMode=yes"))
+        XCTAssertEqual(CoreInstaller.command(for: .local).arguments, ["-c", CoreInstaller.installLine])
     }
 }

@@ -308,7 +308,12 @@ struct ConnectionBanner: View {
                     }
                 }
                 Spacer(minLength: 12)
-                if !info.busy {
+                if let working = model.cores.working[machineID] {
+                    ProgressView().controlSize(.small)
+                    Text(working).font(.system(size: theme.metrics.uiFontSize - 1))
+                } else if case .waiting(.coreMissing, _) = session.phase, let machine = model.machine(machineID) {
+                    Button("Install Herdr Core") { Task { await model.cores.install(machine, session: session, updating: false) } }
+                } else if !info.busy {
                     Button("Try Now") { session.reconnectNow() }
                 }
             }
@@ -350,7 +355,7 @@ struct ConnectionText {
                 symbol = "key"
             case .coreMissing:
                 title = "Herdr Core is not installed on \(name)"
-                detail = "Install it there with:  curl -fsSL https://releases.herdr.dev/core/install.sh | sh"
+                detail = "Herdr Plus can install it there for you. It runs Herdr's own installer:  \(CoreInstaller.installLine)"
                 symbol = "shippingbox"
             case .unreachable(let text):
                 title = "Reconnecting to \(name)…"

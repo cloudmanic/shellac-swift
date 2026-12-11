@@ -93,6 +93,10 @@ final class AppModel: ObservableObject {
     /// Panes that show the chat view in place of the terminal. Kept only while the app runs.
     @Published private(set) var chatPanes: Set<String> = []
     /// The conversation reader of each pane that has shown the chat view.
+    /// Installs and updates Herdr Core on the machines.
+    let cores = CoreManager()
+    /// The tab the Settings window shows.
+    @Published var settingsTab = "general"
     /// The files of the focused terminal's folder, for the panel on the right.
     let files = FilePanel()
     private var chatFeeds: [String: ChatFeed] = [:]
@@ -168,6 +172,13 @@ final class AppModel: ObservableObject {
             .debounce(for: .milliseconds(30), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.syncTerminalControllers(machineID: machine.id) }
             .store(in: &bag)
+        cores.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        // A machine is asked what it is each time it connects, until it has answered once.
+        session.$phase.removeDuplicates().filter { $0 == .connected }
+            .sink { [weak self, weak session] _ in
+                guard let self, let session else { return }
+                Task { await self.cores.checkLatest(); await self.cores.learn(machine.id, session: session) }
+            }.store(in: &bag)
         session.notices.sink { [weak self] notice in
             Task { @MainActor in self?.handle(notice, machineID: machine.id) }
         }.store(in: &bag)
@@ -894,6 +905,12 @@ final class AppModel: ObservableObject {
         machines.append(machine)
         config.save(machines)
         connect(machine)
+        if let session = sessions[machine.id] { cores.installIfMissing(machine, session: session) }
+    }
+
+    /// The machines whose Herdr Core is older than the newest one.
+    var outdatedMachines: [MachineConfig] {
+        machines.filter { cores.isOutdated(sessions[$0.id]) }
     }
 
     /// Renames a machine. Only the name shown here changes.
