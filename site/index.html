@@ -6,8 +6,7 @@
   Created on 2026-12-10.
   Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 
-  The download page for the Mac app. Set CHECKOUT_URL below to the payment page; until it
-  is set, the page offers only the free trial download.
+  The download page for the Mac app. The Buy button goes to the license server's /buy route.
 -->
 <html lang="en">
 <head>
@@ -61,8 +60,8 @@
   <footer>Copyright © 2026 Cloudmanic Labs, LLC. Herdr Core is a separate project and is not made by Cloudmanic Labs.</footer>
 </main>
 <script>
-  // The payment page. While this is empty the Buy button stays hidden.
-  const CHECKOUT_URL = "";
+  // The license server route that leads to the payment page. Empty hides the Buy button.
+  const CHECKOUT_URL = "/buy";
   if (CHECKOUT_URL) {
     const buy = document.getElementById("buy");
     buy.href = CHECKOUT_URL;

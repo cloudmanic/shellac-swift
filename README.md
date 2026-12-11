@@ -21,6 +21,7 @@ Herdr Core (`hc`) must be installed on this Mac, and on each remote machine.
 | `App/HerdrPlus/` | The Mac app (SwiftUI + SwiftTerm). |
 | `scripts/` | Build, release, icon, license and test-driver scripts. |
 | `site/` | The download page. |
+| `server/` | The license server (Go). Takes a paid Stripe session and shows the license key. |
 | `docs/build-plan-v1.md` | The version 1 plan. |
 
 ## Where things are kept

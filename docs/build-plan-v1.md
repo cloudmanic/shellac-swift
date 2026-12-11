@@ -206,9 +206,14 @@ Milestones 0 to 7 are built and checked.
 
 To put it on the web: upload `site/` to the website, the zip to `/downloads/`, and `dist/appcast.xml` to the top folder.
 
-Open, from section 6 (things to decide later):
+- **Payment and license service.** `server/` is a small Go server. It sends the buyer to a Stripe payment page, checks the payment with Stripe, and shows the license key. Its tests pass against a stand-in for Stripe, and the real app accepts a key it makes. Decisions made: Stripe, 29 USD, one-time.
 
-- **Payment service and price.** When there is a payment page, put its address in `CHECKOUT_URL` in `site/index.html` and point `https://herdrplus.com/buy` at it. Then send each buyer a key from `scripts/make-license.swift`.
-- **The product name.** "Herdr" is another company's name. Also, herdrplus.com now describes a different, free product.
+Not live yet. These steps touch live accounts and the public website, so they wait for the owner:
+
+1. Pick the Stripe account. The keys in 1Password belong to Harbor and Feasible, not to this product.
+2. Run `server/setup-stripe.sh` with that account's key.
+3. Host `server/` (it has a Dockerfile) and send `/buy` and `/buy/thanks` on the website to it.
+4. Upload `site/`, the zip, and `dist/appcast.xml`.
+5. **The product name.** "Herdr" is another company's name. Also, herdrplus.com now describes a different, free product.
 
 Keys kept outside the repo, in `~/.config/herdr-plus/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
