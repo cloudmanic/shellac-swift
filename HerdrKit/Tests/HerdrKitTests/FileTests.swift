@@ -8,6 +8,7 @@
 
 import XCTest
 @testable import HerdrFiles
+import HerdrLayout
 @testable import HerdrTransport
 
 /// Tests for listing folders, finding files and naming a file's language.
@@ -108,5 +109,31 @@ final class FileTests: XCTestCase {
         XCTAssertEqual(CoreInstaller.command(for: .local).arguments, ["-c", CoreInstaller.installLine])
         XCTAssertEqual(CoreInstaller.restartLine(session: nil), "PATH=\"$HOME/.local/bin:$PATH\"; hc server restart")
         XCTAssertEqual(CoreInstaller.restartLine(session: "work"), "PATH=\"$HOME/.local/bin:$PATH\"; HC_SESSION='work' hc server restart")
+    }
+
+    /// Dragging a tab: the slot under the pointer, the new order, and the drop line.
+    func testTabOrder() {
+        let spans: [ClosedRange<Double>] = [0...100, 104...204, 208...308]
+        XCTAssertEqual(TabOrder.slot(at: 10, spans: spans), 0)
+        XCTAssertEqual(TabOrder.slot(at: 60, spans: spans), 1)
+        XCTAssertEqual(TabOrder.slot(at: 400, spans: spans), 3)
+        XCTAssertFalse(TabOrder.changes(from: 1, toSlot: 1))
+        XCTAssertFalse(TabOrder.changes(from: 1, toSlot: 2))
+        XCTAssertEqual(TabOrder.moved(["a", "b", "c"], from: 0, toSlot: 3), ["b", "c", "a"])
+        XCTAssertEqual(TabOrder.moved(["a", "b", "c"], from: 2, toSlot: 0), ["c", "a", "b"])
+        XCTAssertEqual(TabOrder.moved(["a", "b", "c"], from: 0, toSlot: 2), ["b", "a", "c"])
+        XCTAssertEqual(TabOrder.moved(["a", "b", "c"], from: 1, toSlot: 2), ["a", "b", "c"])
+        XCTAssertEqual(TabOrder.lineX(slot: 1, spans: spans, edge: 2), 102)
+        XCTAssertEqual(TabOrder.lineX(slot: 0, spans: spans, edge: 2), -2)
+        XCTAssertEqual(TabOrder.lineX(slot: 3, spans: spans, edge: 2), 310)
+    }
+
+    /// A new pane can go before its target, for Split Left and Split Up.
+    func testSplitBefore() {
+        let first = Pane(), second = Pane(), third = Pane()
+        let two = PaneNode.pane(first).splitting(pane: first.id, axis: .horizontal, newPane: second, before: true)
+        XCTAssertEqual(two.paneIDs, [second.id, first.id])
+        let three = two.splitting(pane: first.id, axis: .horizontal, newPane: third, before: true)
+        XCTAssertEqual(three.paneIDs, [second.id, third.id, first.id])
     }
 }

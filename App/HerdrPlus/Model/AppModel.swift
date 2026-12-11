@@ -66,6 +66,24 @@ enum ChatSendError: LocalizedError {
     }
 }
 
+/// A tab in the middle of a drag: which tab, where the pointer is in the tab strip, and
+/// how far the tab has come.
+struct TabDrag: Equatable {
+    var tabID: String
+    var x: CGFloat
+    var translation: CGFloat
+}
+
+/// One entry of a pane's right-click menu.
+struct PaneAction {
+    var title: String
+    var symbol: String
+    /// The key of the same command in the menu bar, shown next to the title.
+    var key: String?
+    var shift = false
+    var action: () -> Void
+}
+
 /// The whole app's state: machines, their connections and layouts, what is selected, and
 /// every action the person can take. Views read from here and call into here.
 @MainActor
@@ -99,6 +117,11 @@ final class AppModel: ObservableObject {
     var newSpaceMachine: String?
     /// The tab the Settings window shows.
     @Published var settingsTab = "general"
+    /// The tab being dragged in the tab bar, while a drag is under way.
+    @Published var tabDrag: TabDrag?
+    /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a
+    /// passing view, not part of the layout.
+    @Published var zoomedPanes: [String: String] = [:]
     /// The files of the focused terminal's folder, for the panel on the right.
     let files = FilePanel()
     private var chatFeeds: [String: ChatFeed] = [:]
@@ -314,12 +337,45 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The pane that fills the tab, if one is zoomed. A zoom holds only while its pane has
+    /// the focus, so anything that takes the person to another pane shows that pane.
+    func zoomedPane(in tab: LayoutTab) -> String? {
+        guard let zoomed = zoomedPanes[tab.id], tab.root.paneIDs.count > 1, focusedPane(in: tab) == zoomed else { return nil }
+        return zoomed
+    }
+
+    /// True when the pane the person is in fills its tab.
+    var focusedPaneIsZoomed: Bool {
+        guard let ref = selection, let tab = selectedTab(in: ref) else { return false }
+        return zoomedPane(in: tab) != nil
+    }
+
+    /// Makes a pane fill its tab, or puts all the panes back.
+    func toggleZoom(machineID: String, paneID: String) {
+        guard let located = stores[machineID]?.document.location(ofPane: paneID), located.tab.root.paneIDs.count > 1 else { return }
+        if zoomedPane(in: located.tab) == paneID {
+            zoomedPanes[located.tab.id] = nil
+        } else {
+            state.focusedPanes[located.tab.id] = paneID
+            zoomedPanes[located.tab.id] = paneID
+        }
+        focusCurrentTerminal()
+    }
+
+    /// Zooms the focused pane of the front tab, or puts all the panes back.
+    func toggleZoomFocused() {
+        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+        toggleZoom(machineID: ref.machineID, paneID: pane)
+    }
+
     /// Moves focus to the next or previous pane in the front tab.
     func focusAdjacentPane(forward: Bool) {
         guard let ref = selection, let tab = selectedTab(in: ref), let current = focusedPane(in: tab) else { return }
         let ids = tab.root.paneIDs
         guard ids.count > 1, let i = ids.firstIndex(of: current) else { return }
         let next = ids[(i + (forward ? 1 : ids.count - 1)) % ids.count]
+        // A zoom follows the focus, so the person can walk through the panes one at a time.
+        if zoomedPane(in: tab) != nil { zoomedPanes[tab.id] = next }
         state.focusedPanes[tab.id] = next
         focusCurrentTerminal()
     }
@@ -717,48 +773,81 @@ final class AppModel: ObservableObject {
         focusCurrentTerminal()
     }
 
-    /// Reorders a tab within its space.
-    func moveTab(_ tabID: String, before targetID: String, in ref: SpaceRef) {
+    /// Moves a tab into a gap between tabs, after a drag.
+    func moveTab(_ tabID: String, toSlot slot: Int, in ref: SpaceRef) {
         stores[ref.machineID]?.mutate { doc in
             doc.updateSpace(ref.spaceID) { space in
-                guard tabID != targetID, let from = space.tabs.firstIndex(where: { $0.id == tabID }) else { return }
-                let tab = space.tabs.remove(at: from)
-                let to = space.tabs.firstIndex(where: { $0.id == targetID }) ?? space.tabs.count
-                space.tabs.insert(tab, at: to)
+                guard let from = space.tabs.firstIndex(where: { $0.id == tabID }) else { return }
+                space.tabs = TabOrder.moved(space.tabs, from: from, toSlot: slot)
             }
         }
     }
 
     // MARK: - Panes
 
-    /// Splits the focused pane of the front tab and starts a terminal in the new half.
-    func splitFocusedPane(axis: SplitAxis) {
-        guard let ref = selection, let space = space(ref), let tab = selectedTab(in: ref), let target = focusedPane(in: tab) else { return }
+    /// Splits the focused pane of the front tab. `before` puts the new pane to the left or above.
+    func splitFocusedPane(axis: SplitAxis, before: Bool = false) {
+        guard let ref = selection, let tab = selectedTab(in: ref), let target = focusedPane(in: tab) else { return }
+        splitPane(machineID: ref.machineID, paneID: target, axis: axis, before: before)
+    }
+
+    /// Splits a pane and starts a terminal in the new half.
+    func splitPane(machineID: String, paneID target: String, axis: SplitAxis, before: Bool = false) {
+        guard let located = stores[machineID]?.document.location(ofPane: target) else { return }
+        let space = located.space, tab = located.tab
         let pane = Pane()
         // A new terminal opens where the person is working now, not at the space's root folder.
-        let cwd = terminal(machineID: ref.machineID, paneID: target)?.currentDirectory ?? space.cwd
-        stores[ref.machineID]?.mutate { doc in
-            doc.updateTab(space: ref.spaceID, tab: tab.id) { $0.root = $0.root.splitting(pane: target, axis: axis, newPane: pane) }
+        let cwd = terminal(machineID: machineID, paneID: target)?.currentDirectory ?? space.cwd
+        stores[machineID]?.mutate { doc in
+            doc.updateTab(space: space.id, tab: tab.id) { $0.root = $0.root.splitting(pane: target, axis: axis, newPane: pane, before: before) }
         }
+        // The new pane must be seen, so a zoom ends here.
+        zoomedPanes[tab.id] = nil
         state.focusedPanes[tab.id] = pane.id
-        startTerminal(machineID: ref.machineID, spaceID: space.id, tabID: tab.id, paneID: pane.id, cwd: cwd)
+        startTerminal(machineID: machineID, spaceID: space.id, tabID: tab.id, paneID: pane.id, cwd: cwd)
         focusCurrentTerminal()
     }
 
     /// Closes the focused pane of the front tab.
     func closeFocusedPane() {
         guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
-        let running = terminal(machineID: ref.machineID, paneID: pane)
+        closePaneAsking(machineID: ref.machineID, paneID: pane)
+    }
+
+    /// Closes a pane, and asks first when an agent is still running in it.
+    func closePaneAsking(machineID: String, paneID pane: String) {
+        let running = terminal(machineID: machineID, paneID: pane)
         let busy = running?.agentState == .working || running?.agentState == .blocked
         if settings.confirmCloseRunningTerminal, busy {
             confirm = ConfirmPrompt(
                 title: "Close this terminal?",
                 message: "An agent is still running in it. Closing the terminal stops the agent.",
                 confirm: "Close"
-            ) { [weak self] in self?.closePane(machineID: ref.machineID, paneID: pane, killTerminal: true) }
+            ) { [weak self] in self?.closePane(machineID: machineID, paneID: pane, killTerminal: true) }
         } else {
-            closePane(machineID: ref.machineID, paneID: pane, killTerminal: true)
+            closePane(machineID: machineID, paneID: pane, killTerminal: true)
         }
+    }
+
+    /// What a right-click on a pane offers. A nil entry is a line between groups.
+    func paneActions(machineID: String, paneID: String) -> [PaneAction?] {
+        guard let located = stores[machineID]?.document.location(ofPane: paneID) else { return [] }
+        let zoomed = zoomedPane(in: located.tab) == paneID
+        var actions: [PaneAction?] = [
+            PaneAction(title: "Split Right", symbol: "rectangle.righthalf.inset.filled", key: "d") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .horizontal) },
+            PaneAction(title: "Split Left", symbol: "rectangle.lefthalf.inset.filled") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .horizontal, before: true) },
+            PaneAction(title: "Split Down", symbol: "rectangle.bottomhalf.inset.filled", key: "d", shift: true) { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .vertical) },
+            PaneAction(title: "Split Up", symbol: "rectangle.tophalf.inset.filled") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .vertical, before: true) },
+        ]
+        if located.tab.root.paneIDs.count > 1 {
+            actions.append(nil)
+            actions.append(PaneAction(title: zoomed ? "Show All Panes" : "Zoom", symbol: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", key: "\r", shift: true) { [weak self] in
+                self?.toggleZoom(machineID: machineID, paneID: paneID)
+            })
+        }
+        actions.append(nil)
+        actions.append(PaneAction(title: "Close Pane", symbol: "xmark", key: "w") { [weak self] in self?.closePaneAsking(machineID: machineID, paneID: paneID) })
+        return actions
     }
 
     /// Removes a pane. The last pane of a tab closes the tab instead.

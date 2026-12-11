@@ -17,6 +17,16 @@ final class PaneTerminalView: TerminalView {
     var onPasteFiles: (([URL]) -> Void)?
     var onPasteImage: ((Data) -> Void)?
     var onMoveToWindow: (() -> Void)?
+    /// Builds the pane's menu for a right-click.
+    var onMenu: (() -> NSMenu?)?
+
+    /// A right-click always opens the pane's menu. The click also moves the keyboard to
+    /// this pane, so the menu and the menu bar act on the same pane.
+    override func rightMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let menu = onMenu?() else { return super.rightMouseDown(with: event) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
 
     /// Tells the controller the view is now on screen (or off it), which is when it can
     /// know its real size and attach.
@@ -58,6 +68,25 @@ final class PaneTerminalView: TerminalView {
     }
 }
 
+/// A menu item that runs a closure, so a menu can be built from a list of actions.
+final class ActionMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    /// Makes an item with a title, a symbol and what it does.
+    init(title: String, symbol: String, key: String = "", shift: Bool = false, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: key)
+        target = self
+        keyEquivalentModifierMask = shift ? [.command, .shift] : [.command]
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    /// Runs the item's action.
+    @objc private func run() { handler() }
+}
+
 /// Owns one pane's terminal view and its stream to Core. It attaches when the pane has a
 /// terminal, re-attaches after a reconnect, and passes keys, output and size both ways.
 @MainActor
@@ -65,6 +94,8 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     let machineID: String
     let paneID: String
     let view: PaneTerminalView
+    /// The container that shows the terminal view now. The newest one made for this pane.
+    weak var host: NSView?
     private weak var model: AppModel?
     private var stream: TerminalStream?
     private var attachedAddress: String?
@@ -94,6 +125,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
             self.model?.paneFocused(machineID: self.machineID, paneID: self.paneID)
             self.stream?.setFocus(true)
         }
+        view.onMenu = { [weak self] in self?.menu() }
         view.onPasteImage = { [weak self] data in self?.upload(name: "pasted-image.png", data: data) }
         view.onPasteFiles = { [weak self] urls in self?.pasteFiles(urls) }
         view.onMoveToWindow = { [weak self] in
@@ -236,6 +268,26 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         generation += 1
         detach()
         view.removeFromSuperview()
+    }
+
+    /// The menu for a right-click in this pane: copy and paste, then the pane's own actions.
+    private func menu() -> NSMenu? {
+        guard let model else { return nil }
+        let menu = NSMenu()
+        let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        paste.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+        for item in [copy, paste] {
+            item.target = view
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        for action in model.paneActions(machineID: machineID, paneID: paneID) {
+            guard let action else { menu.addItem(.separator()); continue }
+            menu.addItem(ActionMenuItem(title: action.title, symbol: action.symbol, key: action.key ?? "", shift: action.shift, handler: action.action))
+        }
+        return menu
     }
 
     // MARK: - Pasting files and images

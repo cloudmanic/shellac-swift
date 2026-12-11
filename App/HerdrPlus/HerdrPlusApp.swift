@@ -106,6 +106,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut("d")
             Button("Split Down") { model.splitFocusedPane(axis: .vertical) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("Split Left") { model.splitFocusedPane(axis: .horizontal, before: true) }
+            Button("Split Up") { model.splitFocusedPane(axis: .vertical, before: true) }
+            Button(model.focusedPaneIsZoomed ? "Show All Panes" : "Zoom Pane") { model.toggleZoomFocused() }
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
             Divider()
             Button(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat") { model.toggleChat() }
                 .keyboardShortcut("/")

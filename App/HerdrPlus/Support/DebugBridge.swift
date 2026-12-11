@@ -56,6 +56,29 @@ final class DebugBridge {
         case "tab": if let ref = model.selection { model.addTab(to: ref) }
         case "split-right": model.splitFocusedPane(axis: .horizontal)
         case "split-down": model.splitFocusedPane(axis: .vertical)
+        case "split-left": model.splitFocusedPane(axis: .horizontal, before: true)
+        case "zoom": model.toggleZoomFocused()
+        case "tab-drag":
+            // Holds a tab in the middle of a drag: the tab's place, then how far it has come.
+            // With no numbers the drag ends without a drop.
+            let parts = arg.split(separator: " ").compactMap { Double($0) }
+            if parts.count == 2, let ref = model.selection, let space = model.space(ref), space.tabs.indices.contains(Int(parts[0])) {
+                model.tabDrag = TabDrag(tabID: space.tabs[Int(parts[0])].id, x: CGFloat(parts[1]), translation: CGFloat(parts[1]) - 60)
+            } else {
+                model.tabDrag = nil
+            }
+        case "tab-move":
+            // Moves the tab at a place into a gap, the way a drop does.
+            let parts = arg.split(separator: " ").compactMap { Int($0) }
+            if parts.count == 2, let ref = model.selection, let space = model.space(ref), space.tabs.indices.contains(parts[0]) {
+                model.moveTab(space.tabs[parts[0]].id, toSlot: parts[1], in: ref)
+            }
+        case "pane-menu":
+            // Writes the titles of the focused pane's right-click menu to a file.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                let titles = model.paneActions(machineID: ref.machineID, paneID: pane).map { $0?.title ?? "---" }
+                try? titles.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
+            }
         case "close": model.closeFocusedPane()
         case "next-pane": model.focusAdjacentPane(forward: true)
         case "select-tab": model.selectTab(index: Int(arg) ?? 0)
@@ -205,6 +228,13 @@ final class DebugBridge {
         case "chat-send":
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
                 Task { try? await model.sendChat(arg, machineID: ref.machineID, paneID: pane) }
+            }
+        case "pane-view":
+            // Writes where the focused pane's terminal view is, to check it is on screen.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                let view = model.controller(machineID: ref.machineID, paneID: pane).view
+                let text = "pane=\(pane) zoomed=\(model.zoomedPane(in: tab) ?? "-") frame=\(view.frame) superview=\(view.superview?.frame ?? .zero) window=\(view.window != nil) hidden=\(view.isHiddenOrHasHiddenAncestor)"
+                try? text.write(toFile: arg, atomically: true, encoding: .utf8)
             }
         case "dump": dump(to: arg)
         case "quit": NSApp.terminate(nil)

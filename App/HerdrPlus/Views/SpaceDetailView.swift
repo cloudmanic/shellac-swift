@@ -16,17 +16,20 @@ import SwiftUI
 struct TerminalHost: NSViewRepresentable {
     let controller: TerminalController
 
-    /// Creates the empty container.
+    /// Creates the empty container and makes it the terminal's home.
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         container.wantsLayer = true
+        controller.host = container
         return container
     }
 
     /// Moves the controller's terminal view into the container if it is not there already.
+    /// Only the newest container takes it: when a pane moves to another place in the
+    /// window, the old container is still updated for a moment and must not take it back.
     func updateNSView(_ container: NSView, context: Context) {
         let terminal = controller.view
-        guard terminal.superview !== container else { return }
+        guard controller.host === container, terminal.superview !== container else { return }
         terminal.removeFromSuperview()
         terminal.frame = container.bounds
         terminal.autoresizingMask = [.width, .height]
@@ -45,7 +48,8 @@ struct PaneView: View {
     var body: some View {
         let terminal = model.terminal(machineID: ref.machineID, paneID: paneID)
         let focused = model.focusedPane(in: tab) == paneID
-        let multiple = tab.root.paneIDs.count > 1
+        // A zoomed pane is alone on screen, so it needs no mark to tell it from the others.
+        let multiple = tab.root.paneIDs.count > 1 && model.zoomedPane(in: tab) == nil
         let chat = terminal != nil && model.isChat(machineID: ref.machineID, paneID: paneID)
         ZStack {
             SwiftUI.Color(theme.terminal.background)
@@ -53,6 +57,15 @@ struct PaneView: View {
                 // The terminal view is taken out of the window while the chat shows, because it
                 // would still catch the mouse from under the chat.
                 ChatPaneView(ref: ref, paneID: paneID, terminal: terminal, feed: feed, input: model.chatComposer(machineID: ref.machineID, paneID: paneID))
+                    .contextMenu {
+                        ForEach(Array(model.paneActions(machineID: ref.machineID, paneID: paneID).enumerated()), id: \.offset) { _, action in
+                            if let action {
+                                Button { action.action() } label: { Label(action.title, systemImage: action.symbol) }
+                            } else {
+                                Divider()
+                            }
+                        }
+                    }
             } else {
                 TerminalHost(controller: model.controller(machineID: ref.machineID, paneID: paneID))
                     .padding(theme.metrics.panePadding)
@@ -199,43 +212,45 @@ struct TabItemView: View {
 
     var body: some View {
         let state = model.aggregateState(machineID: ref.machineID, paneIDs: tab.root.paneIDs)
+        let fill = SwiftUI.Color(selected ? theme.interface.elevated : theme.interface.hover)
         HStack(spacing: 6) {
             if state != nil { StatusDot(state: state, size: 7) }
             Text(tab.name)
                 .lineLimit(1)
                 .font(.system(size: theme.metrics.uiFontSize - 1, weight: selected ? .medium : .regular))
                 .foregroundStyle(SwiftUI.Color(selected ? theme.interface.textPrimary : theme.interface.textSecondary))
-            Button {
-                model.closeTab(tab.id, in: ref)
-            } label: {
-                Image(systemName: "xmark")
+            if model.zoomedPane(in: tab) != nil {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
-                    .frame(width: 16, height: 16)
-                    .contentShape(Rectangle())
+                    .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+                    .help("One pane fills this tab")
             }
-            .buttonStyle(.plain)
-            .opacity(hovering || selected ? 1 : 0)
-            .help("Close Tab")
-            .accessibilityLabel("Close tab \(tab.name)")
+            // Only the front tab keeps room for its close button. The other tabs sit close
+            // together and show the button over their own edge under the pointer.
+            if selected { close }
         }
         .padding(.leading, 11)
-        .padding(.trailing, 6)
+        .padding(.trailing, selected ? 5 : 11)
         .frame(height: theme.metrics.tabBarHeight - 12)
         .background(
             RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1)
-                .fill(SwiftUI.Color(selected ? theme.interface.elevated : theme.interface.hover).opacity(selected || hovering ? 1 : 0))
+                .fill(fill.opacity(selected || hovering ? 1 : 0))
                 .shadow(color: .black.opacity(selected ? (theme.isDark ? 0.3 : 0.08) : 0), radius: 1.5, y: 0.5)
         )
+        .overlay(alignment: .trailing) {
+            if !selected, hovering, model.tabDrag == nil {
+                close
+                    .padding(.leading, 10)
+                    .padding(.trailing, 4)
+                    .frame(maxHeight: .infinity)
+                    // The name fades out under the button, so the two never run together.
+                    .background(LinearGradient(colors: [fill.opacity(0), fill, fill], startPoint: .leading, endPoint: .trailing))
+                    .clipShape(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
+            }
+        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.selectTab(tab.id, in: ref) }
-        .draggable(tab.id)
-        .dropDestination(for: String.self) { items, _ in
-            guard let dragged = items.first else { return false }
-            model.moveTab(dragged, before: tab.id, in: ref)
-            return true
-        }
         .contextMenu {
             Button("Rename Tab…") {
                 model.sheet = .textPrompt(TextPrompt(title: "Rename Tab", placeholder: "Tab name", initial: tab.name) { name in
@@ -248,6 +263,32 @@ struct TabItemView: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
+
+    /// The button that closes the tab.
+    private var close: some View {
+        Button {
+            model.closeTab(tab.id, in: ref)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Close Tab")
+        .accessibilityLabel("Close tab \(tab.name)")
+    }
+}
+
+/// Collects where each tab is in the tab strip, by tab id.
+struct TabFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+
+    /// Joins the frames reported by each tab.
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
 }
 
 /// The strip of tabs above the panes.
@@ -257,16 +298,65 @@ struct TabBarView: View {
     let ref: SpaceRef
     let space: Space
     let selectedTabID: String?
+    @State private var frames: [String: CGRect] = [:]
+
+    private static let strip = "tab-strip"
 
     var body: some View {
+        let drag = model.tabDrag.flatMap { d in space.tabs.contains { $0.id == d.tabID } ? d : nil }
         HStack(spacing: 4) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     ForEach(Array(space.tabs.enumerated()), id: \.element.id) { index, tab in
+                        let dragged = drag?.tabID == tab.id
                         TabItemView(ref: ref, tab: tab, selected: tab.id == selectedTabID, index: index)
+                            // The tab stays in its place and fades, so nothing covers the line
+                            // that shows where it will land.
+                            .opacity(dragged ? 0.4 : 1)
+                            .background(GeometryReader { geo in
+                                SwiftUI.Color.clear.preference(key: TabFramesKey.self, value: [tab.id: geo.frame(in: .named(Self.strip))])
+                            })
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.strip))
+                                    .onChanged { value in
+                                        model.tabDrag = TabDrag(tabID: tab.id, x: value.location.x, translation: value.translation.width)
+                                    }
+                                    .onEnded { _ in
+                                        if let slot = dropSlot(drag: model.tabDrag) { model.moveTab(tab.id, toSlot: slot, in: ref) }
+                                        model.tabDrag = nil
+                                    }
+                            )
                     }
                 }
                 .padding(.horizontal, 8)
+                .coordinateSpace(name: Self.strip)
+                .onPreferenceChange(TabFramesKey.self) { frames = $0 }
+                .overlay(alignment: .topLeading) {
+                    if let slot = dropSlot(drag: drag), let x = TabOrder.lineX(slot: slot, spans: spans, edge: 1.5) {
+                        Capsule()
+                            .fill(SwiftUI.Color(theme.interface.accent))
+                            .frame(width: 2, height: theme.metrics.tabBarHeight - 14)
+                            .offset(x: x - 1, y: 7)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: space.tabs.map(\.id))
+            }
+            if let tab = space.tabs.first(where: { $0.id == selectedTabID }), let zoomed = model.zoomedPane(in: tab) {
+                Button {
+                    model.toggleZoom(machineID: ref.machineID, paneID: zoomed)
+                } label: {
+                    Label("Zoomed · \(tab.root.paneIDs.count) panes", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: theme.metrics.uiFontSize - 2, weight: .medium))
+                        .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+                        .padding(.horizontal, 8)
+                        .frame(height: theme.metrics.tabBarHeight - 16)
+                        .background(SwiftUI.Color(theme.interface.accent).opacity(0.14), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("Show All Panes  ⇧⌘↩")
             }
             IconButton(symbol: "plus", help: "New Tab  ⌘T") { model.addTab(to: ref) }
             IconButton(symbol: "rectangle.split.2x1", help: "Split Right  ⌘D") { model.splitFocusedPane(axis: .horizontal) }
@@ -278,6 +368,18 @@ struct TabBarView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
         }
+    }
+
+    /// Where each tab starts and ends, in tab order.
+    private var spans: [ClosedRange<Double>] {
+        space.tabs.compactMap { tab in frames[tab.id].map { Double($0.minX)...Double($0.maxX) } }
+    }
+
+    /// The gap a dragged tab would land in, or nil when the drop would change nothing.
+    private func dropSlot(drag: TabDrag?) -> Int? {
+        guard let drag, spans.count == space.tabs.count, let from = space.tabs.firstIndex(where: { $0.id == drag.tabID }) else { return nil }
+        let slot = TabOrder.slot(at: Double(drag.x), spans: spans)
+        return TabOrder.changes(from: from, toSlot: slot) ? slot : nil
     }
 }
 
@@ -392,7 +494,13 @@ struct SpaceDetailView: View {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             TabBarView(ref: ref, space: space, selectedTabID: tab.id)
-                            PaneTreeView(ref: ref, tab: tab, node: tab.root)
+                            Group {
+                                if let zoomed = model.zoomedPane(in: tab) {
+                                    PaneView(ref: ref, tab: tab, paneID: zoomed).id(zoomed)
+                                } else {
+                                    PaneTreeView(ref: ref, tab: tab, node: tab.root)
+                                }
+                            }
                                 .id(tab.id)
                                 .overlay(alignment: .top) { ConnectionBanner(machineID: ref.machineID) }
                                 .animation(.easeOut(duration: 0.2), value: model.session(ref.machineID)?.phase)
