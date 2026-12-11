@@ -95,6 +95,9 @@ struct TerminalSettings: View {
             } footer: {
                 Text("Scrollback applies to terminals opened from now on.")
             }
+            Section("Chat View") {
+                Toggle("Keep the chat in a centered column", isOn: $model.settings.chatCenteredColumn)
+            }
         }
         .formStyle(.grouped)
     }

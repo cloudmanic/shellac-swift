@@ -84,8 +84,9 @@ struct ChatPaneView: View {
     @State private var pasteMonitor: Any?
     @FocusState private var composing: Bool
 
-    /// The widest the conversation gets, so lines stay easy to read in a wide pane.
-    private let column: CGFloat = 780
+    /// The widest the conversation gets. The full pane by default; a person can choose a
+    /// narrow column in the middle, which keeps lines short in a wide pane.
+    private var column: CGFloat { model.settings.chatCenteredColumn ? 780 : .infinity }
 
     var body: some View {
         let pid = model.claudeProcess(in: terminal)
@@ -827,14 +828,14 @@ struct RichText: NSViewRepresentable {
 
     /// The room the text needs at the width SwiftUI offers.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: View, context: Context) -> CGSize? {
-        guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
         let offered = proposal.width ?? .infinity
         let width = offered.isFinite && offered > 0 ? offered : 10_000
-        container.widthTracksTextView = false
-        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-        layout.ensureLayout(for: container)
-        let used = layout.usedRect(for: container)
-        container.widthTracksTextView = true
+        // The text is measured by itself. The text view reports the width it was last given,
+        // which would make a short message as wide as its pane.
+        let used = view.attributedString().boundingRect(
+            with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
         return CGSize(width: min(width, ceil(used.width) + 1), height: ceil(used.height))
     }
 

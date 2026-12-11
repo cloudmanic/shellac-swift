@@ -76,6 +76,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var confirmCloseRunningTerminal: Bool = true
     public var scrollbackLines: Int = 5000
     public var offerCrashReports: Bool = true
+    /// True to keep the chat in a narrow column in the middle of its pane. False to let it
+    /// use the pane's full width.
+    public var chatCenteredColumn: Bool = false
 
     /// Default settings.
     public init() {}
@@ -93,6 +96,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         confirmCloseRunningTerminal = try c.decodeIfPresent(Bool.self, forKey: .confirmCloseRunningTerminal) ?? d.confirmCloseRunningTerminal
         scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? d.scrollbackLines
         offerCrashReports = try c.decodeIfPresent(Bool.self, forKey: .offerCrashReports) ?? d.offerCrashReports
+        chatCenteredColumn = try c.decodeIfPresent(Bool.self, forKey: .chatCenteredColumn) ?? d.chatCenteredColumn
     }
 }
 
