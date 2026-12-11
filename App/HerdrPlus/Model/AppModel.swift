@@ -95,6 +95,8 @@ final class AppModel: ObservableObject {
     /// The conversation reader of each pane that has shown the chat view.
     /// Installs and updates Herdr Core on the machines.
     let cores = CoreManager()
+    /// The machine the next New Space sheet starts on, when the person chose one first.
+    var newSpaceMachine: String?
     /// The tab the Settings window shows.
     @Published var settingsTab = "general"
     /// The files of the focused terminal's folder, for the panel on the right.

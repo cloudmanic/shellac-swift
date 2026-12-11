@@ -264,8 +264,9 @@ struct UnsortedRow: View {
     }
 }
 
-/// The strip at the bottom of the sidebar: each machine's connection, a notice when a
-/// machine's Herdr Core is old, and the button that opens Settings.
+/// The strip at the bottom of the sidebar: one small Machines button with a menu for each
+/// machine, a notice when a machine's Herdr Core is old, and the gear that opens Settings.
+/// It stays one line high however many machines there are.
 struct MachineStrip: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
@@ -275,12 +276,9 @@ struct MachineStrip: View {
         VStack(spacing: 0) {
             Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
             if !model.outdatedMachines.isEmpty { updateNotice }
-            HStack(alignment: .bottom, spacing: 4) {
-                VStack(spacing: 1) {
-                    ForEach(model.machines) { machine in
-                        MachineRow(machine: machine) { show("machines") }
-                    }
-                }
+            HStack(spacing: 4) {
+                machinesMenu
+                Spacer(minLength: 0)
                 IconButton(symbol: "gearshape", help: "Settings  ⌘,", size: 24) { show("general") }
             }
             .padding(.horizontal, 8)
@@ -288,14 +286,113 @@ struct MachineStrip: View {
         }
     }
 
+    /// True when every machine is connected.
+    private var allConnected: Bool {
+        model.machines.allSatisfy { model.session($0.id)?.phase == .connected }
+    }
+
+    /// The Machines button. Its menu has one entry per machine, and each entry opens the
+    /// things that can be done with that machine.
+    private var machinesMenu: some View {
+        Menu {
+            ForEach(model.machines) { machine in
+                Menu {
+                    actions(for: machine)
+                } label: {
+                    Label(machine.name, systemImage: symbol(for: machine))
+                }
+            }
+            Divider()
+            Button("Add Machine…") { model.sheet = .addMachine }
+            Button("Machine Settings…") { show("machines") }
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(SwiftUI.Color(allConnected ? theme.status.done : theme.status.blocked))
+                    .frame(width: 7, height: 7)
+                Text("Machines")
+                    .font(.system(size: theme.metrics.uiFontSize - 1))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(allConnected ? "All machines are connected" : "A machine is not connected")
+        .accessibilityLabel("Machines")
+    }
+
+    /// The picture beside a machine's name: how its connection is.
+    private func symbol(for machine: MachineConfig) -> String {
+        if model.cores.working[machine.id] != nil { return "arrow.down.circle" }
+        switch model.session(machine.id)?.phase ?? .idle {
+        case .connected: return model.cores.isOutdated(model.session(machine.id)) ? "arrow.up.circle" : "checkmark.circle"
+        case .connecting: return "circle.dotted"
+        default: return "exclamationmark.circle"
+        }
+    }
+
+    /// What can be done with one machine.
+    @ViewBuilder private func actions(for machine: MachineConfig) -> some View {
+        let session = model.session(machine.id)
+        let phase = session?.phase ?? .idle
+        let connected = phase == .connected
+        // The first line says how the machine is. It is not a button.
+        Text(model.cores.working[machine.id] ?? status(machine, session: session))
+        Divider()
+        Button("New Space…") {
+            model.newSpaceMachine = machine.id
+            model.sheet = .newSpace(project: nil)
+        }
+        .disabled(!connected)
+        Button("New Project…") {
+            model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
+        }
+        Divider()
+        if case .waiting(.coreMissing, _) = phase {
+            Button("Install Herdr Core") { install(machine, updating: false) }
+        }
+        if model.cores.isOutdated(session), let latest = model.cores.latest {
+            Button("Update Herdr Core to \(latest)") { install(machine, updating: true) }
+        }
+        Button(connected ? "Reconnect" : "Try to Connect Now") { session?.forceReconnect() }
+        Button("Rename…") {
+            model.sheet = .textPrompt(TextPrompt(title: "Rename Machine", placeholder: "Name", initial: machine.name) { model.renameMachine(machine.id, to: $0) })
+        }
+        if !machine.isLocal {
+            Divider()
+            Button("Remove", role: .destructive) { model.removeMachine(machine.id) }
+        }
+    }
+
+    /// One line that says how a machine is: its Herdr Core when connected, else the problem.
+    private func status(_ machine: MachineConfig, session: MachineSession?) -> String {
+        let phase = session?.phase ?? .idle
+        if phase == .connected, let version = session?.hello?.version {
+            return "Connected · Herdr Core \(version)"
+        }
+        return ConnectionText(phase: phase, machine: machine).title
+    }
+
+    /// Installs or updates Herdr Core on a machine.
+    private func install(_ machine: MachineConfig, updating: Bool) {
+        Task { await model.cores.install(machine, session: model.session(machine.id), updating: updating) }
+    }
+
     /// One line that says a newer Herdr Core is ready. A click opens the Machines settings.
     private var updateNotice: some View {
-        let names = model.outdatedMachines.map(\.name)
-        return Button { show("machines") } label: {
+        Button { show("machines") } label: {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.up.circle.fill")
                     .foregroundStyle(SwiftUI.Color(theme.interface.accent))
-                Text(names.count == 1 ? "Herdr Core update for \(names[0])" : "Herdr Core update for \(names.count) machines")
+                Text("Herdr Core update ready")
                     .font(.system(size: theme.metrics.uiFontSize - 1))
                     .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
                     .lineLimit(1)
@@ -309,54 +406,13 @@ struct MachineStrip: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
         .padding(.top, 8)
-        .help("Open the Machines settings to update")
+        .help("For \(model.outdatedMachines.map(\.name).joined(separator: ", ")). Open the Machines settings to update.")
     }
 
     /// Opens the Settings window on one of its tabs.
     private func show(_ tab: String) {
         model.settingsTab = tab
         openSettings()
-    }
-}
-
-/// One machine in the bottom strip. A click opens the Machines settings, where the
-/// machine's state and its Herdr Core are shown in full.
-struct MachineRow: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.theme) private var theme
-    let machine: MachineConfig
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        let phase = model.session(machine.id)?.phase ?? .idle
-        let info = ConnectionText(phase: phase, machine: machine)
-        let working = model.cores.working[machine.id]
-        HStack(spacing: 8) {
-            Group {
-                if info.busy || working != nil {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Circle().fill(phase == .connected ? SwiftUI.Color(theme.status.done) : SwiftUI.Color(theme.status.blocked)).frame(width: 7, height: 7)
-                }
-            }
-            .frame(width: 16)
-            Text(machine.name)
-                .font(.system(size: theme.metrics.uiFontSize - 1))
-                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                .lineLimit(1)
-            Spacer()
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 24)
-        .background(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius).fill(SwiftUI.Color(theme.interface.hover).opacity(hovering ? 1 : 0)))
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture(perform: action)
-        .help("\(machine.name): \(working ?? info.title)")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(machine.name): \(working ?? info.title)")
-        .accessibilityAddTraits(.isButton)
     }
 }
 

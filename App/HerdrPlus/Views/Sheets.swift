@@ -129,7 +129,8 @@ struct NewSpaceSheet: View {
         }
         .onAppear {
             projectName = project ?? ""
-            machineID = model.selection?.machineID ?? model.machines.first?.id ?? ""
+            machineID = model.newSpaceMachine ?? model.selection?.machineID ?? model.machines.first?.id ?? ""
+            model.newSpaceMachine = nil
             nameFocused = true
         }
     }

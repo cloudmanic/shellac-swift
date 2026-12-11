@@ -8,6 +8,7 @@
 
 #if DEBUG
 import AppKit
+import SwiftUI
 import UserNotifications
 import HerdrKit
 
@@ -113,6 +114,17 @@ final class DebugBridge {
             }
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
+        case "snapshot-strip":
+            // Draws the sidebar's bottom strip by itself, because the sidebar's see-through
+            // background does not show in a window snapshot.
+            let host = NSHostingView(rootView: MachineStrip().environmentObject(model).environment(\.theme, model.theme)
+                .frame(width: 240).background(SwiftUI.Color(model.theme.interface.sidebar)))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            }
         case "snapshot-settings": snapshot(to: arg, settings: true)
         case "settings":
             // Opens the Settings window on a tab, the way the sidebar's gear does.
