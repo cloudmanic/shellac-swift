@@ -228,17 +228,28 @@ struct MachineSettingsRow: View {
     private func macNotice(_ facts: CoreManager.Facts) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(machine.isLocal ? "Allow this Mac's folders once" : "\(machine.name) is a Mac: allow its folders once").font(.callout.weight(.medium))
-            Text("macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and the agent waits until someone answers. Give Herdr Core Full Disk Access on that Mac and it does not ask again. In the list, press + and pick this file:")
+            Text("macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and the agent waits until someone answers. Give Herdr Core Full Disk Access on that Mac and it does not ask again.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("1. Open the setting and press +.\n2. Press ⇧⌘G. A box to type a path opens.\n3. Paste this path, press Return, then press Open:")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !facts.corePath.isEmpty {
-                Text(facts.corePath)
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
-                    .padding(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                HStack(spacing: 6) {
+                    Text(facts.corePath)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(facts.corePath, forType: .string)
+                    }
+                    .controlSize(.small)
+                }
+                .padding(6)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             }
             HStack {
                 Button(machine.isLocal ? "Open the Setting" : "Open the Setting on \(machine.name)") {
