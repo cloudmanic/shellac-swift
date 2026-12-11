@@ -208,7 +208,7 @@ To put it on the web: upload `site/` to the website, the zip to `/downloads/`, a
 
 - **Payment and license service.** `server/` is a small Go server. It sends the buyer to a Stripe payment page, checks the payment with Stripe, and shows the license key. Its tests pass against a stand-in for Stripe, and the real app accepts a key it makes. Decisions made: Stripe, 29 USD, one-time.
 
-Not live yet. These steps touch live accounts and the public website, so they wait for the owner:
+Paused. The owner set selling aside to focus on features. These steps are not part of version 1 and wait until the owner asks for them:
 
 1. Pick the Stripe account. The keys in 1Password belong to Harbor and Feasible, not to this product.
 2. Run `server/setup-stripe.sh` with that account's key.
