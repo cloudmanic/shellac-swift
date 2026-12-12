@@ -19,7 +19,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $model.columns) {
             SpacesList()
         } detail: {
             if let ref = model.selection, model.space(ref) != nil {

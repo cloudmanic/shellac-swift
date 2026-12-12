@@ -88,6 +88,8 @@ final class MobileModel: ObservableObject {
     @Published private(set) var machines: [MachineConfig]
     @Published var state: LocalState { didSet { scheduleStateSave() } }
     @Published private(set) var theme: Theme = .dark
+    /// Which columns a wide screen shows. The spaces list starts in view.
+    @Published var columns: NavigationSplitViewVisibility = .all
     @Published var sheet: MobileSheet?
     @Published var confirm: MobileConfirm?
     @Published var prompt: MobilePrompt?
@@ -379,6 +381,14 @@ final class MobileModel: ObservableObject {
     func zoomedPane(in tab: LayoutTab) -> String? {
         guard let zoomed = zoomedPanes[tab.id], tab.root.paneIDs.count > 1, focusedPane(in: tab) == zoomed else { return nil }
         return zoomed
+    }
+
+    /// True when a wide screen shows the spaces list beside the space.
+    var sidebarShown: Bool { columns != .detailOnly }
+
+    /// Shows or hides the spaces list on a wide screen.
+    func toggleSidebar() {
+        columns = sidebarShown ? .detailOnly : .all
     }
 
     /// Makes a pane fill its tab, or puts all the panes back.

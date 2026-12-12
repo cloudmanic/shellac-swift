@@ -20,9 +20,20 @@ struct SpaceScreen: View {
     var body: some View {
         let space = model.space(ref)
         let tab = model.selectedTab(in: ref)
+        let wide = width != .compact
         VStack(spacing: 0) {
             if let space, let tab {
-                TabStrip(ref: ref, space: space, selected: tab.id)
+                HStack(spacing: 0) {
+                    if wide {
+                        // The list's own button goes away with the list, so the row gives
+                        // one in the same corner to bring the list back.
+                        if !model.sidebarShown { sidebarSwitch.padding(.leading, 10) }
+                        title(space)
+                    }
+                    TabStrip(ref: ref, space: space, selected: tab.id)
+                    if wide { controls(tab: tab) }
+                }
+                .background(SwiftUI.Color(theme.interface.window))
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
                 panes(of: tab)
             }
@@ -30,11 +41,10 @@ struct SpaceScreen: View {
         .background(SwiftUI.Color(theme.interface.content))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) { title(space) }
+            ToolbarItem(placement: .principal) { barTitle(space) }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if width == .compact { AgentsButton() }
+                AgentsButton()
                 if let tab, let pane = model.focusedPane(in: tab) {
-                    if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
                     chatSwitch(pane)
                     actions(tab: tab, pane: pane)
                 }
@@ -42,10 +52,13 @@ struct SpaceScreen: View {
         }
         .toolbarBackground(SwiftUI.Color(theme.interface.window), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        // A wide screen has room for the space's name and its buttons in the tab row, so the
+        // bar above it would only take height away from the panes.
+        .toolbar(wide ? .hidden : .visible, for: .navigationBar)
     }
 
-    /// The space's name, with its machine under it.
-    private func title(_ space: Space?) -> some View {
+    /// The bar title on a narrow screen: the space's name, with its machine under it.
+    private func barTitle(_ space: Space?) -> some View {
         VStack(spacing: 1) {
             Text(space?.name ?? "")
                 .font(.system(size: theme.metrics.uiFontSize, weight: .semibold))
@@ -56,6 +69,51 @@ struct SpaceScreen: View {
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+    }
+
+    /// On a wide screen, the space's name and its machine in small type at the start of the
+    /// tab row. It is the only place that names the space while the spaces list is hidden.
+    private func title(_ space: Space) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(space.name)
+                .font(.system(size: theme.metrics.uiFontSize - 3, weight: .semibold))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+            Text(model.machine(ref.machineID)?.name ?? "")
+                .font(.system(size: theme.metrics.uiFontSize - 6))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+        }
+        .lineLimit(1)
+        .padding(.leading, model.sidebarShown ? 14 : 4)
+        .padding(.trailing, 4)
+        .frame(maxWidth: 170, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// On a wide screen, the buttons at the end of the tab row: the spaces list, the zoom,
+    /// the chat and what can be done to the tab.
+    @ViewBuilder private func controls(tab: LayoutTab) -> some View {
+        HStack(spacing: 0) {
+            sidebarSwitch
+            if let pane = model.focusedPane(in: tab) {
+                if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
+                chatSwitch(pane)
+                actions(tab: tab, pane: pane, inRow: true)
+            }
+        }
+        .font(.system(size: 17))
+        .buttonStyle(RowButton(height: theme.metrics.tabBarHeight))
+        .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+        .padding(.trailing, 4)
+    }
+
+    /// The tab row's button that shows and hides the spaces list on a wide screen.
+    private var sidebarSwitch: some View {
+        Button { withAnimation { model.toggleSidebar() } } label: { Image(systemName: "sidebar.left") }
+            .font(.system(size: 17))
+            .buttonStyle(RowButton(height: theme.metrics.tabBarHeight))
+            .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+            .accessibilityLabel(model.sidebarShown ? "Hide Spaces" : "Show Spaces")
     }
 
     /// The panes of a tab. On a narrow screen only the pane the person works in shows, with a
@@ -98,8 +156,9 @@ struct SpaceScreen: View {
         .accessibilityLabel(chat ? "Show Terminal" : "Show Chat")
     }
 
-    /// What can be done to the front tab and its pane.
-    private func actions(tab: LayoutTab, pane: String) -> some View {
+    /// What can be done to the front tab and its pane. In the tab row the menu takes the same
+    /// touch area as the buttons beside it, which a button style cannot give to a menu.
+    private func actions(tab: LayoutTab, pane: String, inRow: Bool = false) -> some View {
         Menu {
             Section {
                 Button("New Tab", systemImage: "plus") { model.addTab(to: ref) }
@@ -123,8 +182,23 @@ struct SpaceScreen: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle")
+                .frame(width: inRow ? 40 : nil, height: inRow ? theme.metrics.tabBarHeight : nil)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Tab Actions")
+    }
+}
+
+/// Gives each button of the tab row a touch area as tall as the row.
+private struct RowButton: ButtonStyle {
+    let height: Double
+
+    /// Draws the button's symbol in the middle of its area, and dims it while it is pressed.
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 40, height: height)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
     }
 }
 

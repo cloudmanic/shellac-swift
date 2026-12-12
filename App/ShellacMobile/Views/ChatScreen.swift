@@ -187,6 +187,21 @@ struct ChatScreen: View {
                     .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
                     .accessibilityLabel("Stop")
                 }
+                // The keyboard covers half of the conversation, and a phone's keyboard has no
+                // key that puts it away.
+                if composing {
+                    Button { composing = false } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 32, height: 32)
+                            .background(SwiftUI.Color(theme.interface.elevated), in: Circle())
+                            .overlay(Circle().stroke(SwiftUI.Color(theme.interface.border)))
+                            .frame(height: 38)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    .accessibilityLabel("Hide Keyboard")
+                }
                 Button(action: send) {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
                 }
