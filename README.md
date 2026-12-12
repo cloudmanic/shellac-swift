@@ -21,6 +21,9 @@ xcodebuild -project HerdrPlus.xcodeproj -scheme HerdrPlusMobile -derivedDataPath
   -skipPackagePluginValidation -destination "platform=iOS Simulator,name=iPhone 17 Pro" build
 ```
 
+To send a build to TestFlight, run `scripts/testflight.sh` with `ASC_KEY` (path to the App
+Store Connect `.p8`), `ASC_KEY_ID` and `ASC_ISSUER` set.
+
 The app connects to each machine with SSH code of its own. It makes a key on the device, and
 a machine lets it in when that key is in the machine's `~/.ssh/authorized_keys`.
 

@@ -77,8 +77,9 @@ targets:
       path: App/HerdrPlusMobile/Info.plist
       properties:
         CFBundleDisplayName: Herdr Plus
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        # The upload script gives each build its own number.
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved."
         UILaunchScreen: {}
