@@ -15,6 +15,8 @@ struct SpacesList: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.spaceChrome) private var chrome
+    @Environment(\.listBesideSpace) private var listBesideSpace
 
     var body: some View {
         Group {
@@ -38,7 +40,14 @@ struct SpacesList: View {
                         .accessibilityLabel("New Space")
                 }
             }
+            if chrome == .strip, listBesideSpace {
+                if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                ToolbarItem(placement: .topBarTrailing) { SidebarSwitch() }
+            }
         }
+        // With a side strip the space screen has no bar of its own, and the system's button
+        // for the list would bring a tall one back. The app's own buttons stand in for it.
+        .toolbar(removing: chrome == .strip ? .sidebarToggle : nil)
         .task(id: model.machines.count) {
             // The branch line of each space is read again now and then, as a checkout changes.
             while !Task.isCancelled {

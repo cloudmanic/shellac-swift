@@ -17,10 +17,25 @@ struct RootView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var shape = ScreenShape()
+
+    /// True on an iPhone that is wide enough for the spaces list beside a space, and is held
+    /// upright. Its status items take a whole band at the top there, which the panes need more.
+    private var hidesStatusBar: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && width == .regular && shape.upright
+    }
+
+    /// The width of the spaces list on an upright iPhone: half of the screen, because the
+    /// list covers the space there and its rows need the room. Other screens keep the
+    /// system's width.
+    private var listWidth: CGFloat? {
+        hidesStatusBar ? min(shape.size.width * 0.5, 400) : nil
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $model.columns) {
-            SpacesList()
+            SpacesList().modifier(ListWidth(width: listWidth))
         } detail: {
             if let ref = model.selection, model.space(ref) != nil {
                 SpaceScreen(ref: ref).id(ref)
@@ -29,6 +44,10 @@ struct RootView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: ScreenShape.self) { ScreenShape($0) } action: { shape = $0 }
+        .environment(\.spaceChrome, shape.chrome(width: width))
+        .environment(\.listBesideSpace, width == .regular)
+        .statusBarHidden(hidesStatusBar)
         .onAppear { model.systemAppearance(isDark: scheme == .dark) }
         .onChange(of: scheme) { _, new in model.systemAppearance(isDark: new == .dark) }
         .onChange(of: typeSize) { _, _ in model.applyTheme() }
@@ -89,6 +108,7 @@ private struct PromptAlert: View {
 private struct NoSpaceChosen: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
+    @Environment(\.spaceChrome) private var chrome
 
     var body: some View {
         VStack(spacing: 10) {
@@ -101,5 +121,36 @@ private struct NoSpaceChosen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SwiftUI.Color(theme.interface.content))
+        .toolbar {
+            // The side strip has no system button for the list, so this one brings it back.
+            if chrome == .strip, !model.sidebarShown {
+                ToolbarItem(placement: .topBarTrailing) { SidebarSwitch() }
+            }
+        }
+    }
+}
+
+/// Gives the spaces list a set width, or leaves the width to the system.
+private struct ListWidth: ViewModifier {
+    let width: CGFloat?
+
+    /// The system has no value that means "your own width", so the width is set only when
+    /// there is one.
+    func body(content: Content) -> some View {
+        if let width {
+            content.navigationSplitViewColumnWidth(width)
+        } else {
+            content
+        }
+    }
+}
+
+/// A button that shows and hides the spaces list on a wide screen.
+struct SidebarSwitch: View {
+    @EnvironmentObject private var model: MobileModel
+
+    var body: some View {
+        Button { withAnimation { model.toggleSidebar() } } label: { Image(systemName: "sidebar.left") }
+            .accessibilityLabel(model.sidebarShown ? "Hide Spaces" : "Show Spaces")
     }
 }

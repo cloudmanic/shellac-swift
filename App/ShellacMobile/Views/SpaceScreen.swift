@@ -15,23 +15,23 @@ struct SpaceScreen: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.spaceChrome) private var chrome
     let ref: SpaceRef
 
     var body: some View {
         let space = model.space(ref)
         let tab = model.selectedTab(in: ref)
-        let wide = width != .compact
         VStack(spacing: 0) {
             if let space, let tab {
                 HStack(spacing: 0) {
-                    if wide {
+                    if chrome != .bar {
                         // The list's own button goes away with the list, so the row gives
                         // one in the same corner to bring the list back.
-                        if !model.sidebarShown { sidebarSwitch.padding(.leading, 10) }
+                        if chrome == .row, !model.sidebarShown { sidebarSwitch.padding(.leading, 10) }
                         title(space)
                     }
                     TabStrip(ref: ref, space: space, selected: tab.id)
-                    if wide { controls(tab: tab) }
+                    if chrome == .row { controls(tab: tab) }
                 }
                 .background(SwiftUI.Color(theme.interface.window))
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
@@ -41,20 +41,24 @@ struct SpaceScreen: View {
         .background(SwiftUI.Color(theme.interface.content))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) { barTitle(space) }
+            if chrome == .bar { ToolbarItem(placement: .principal) { barTitle(space) } }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                AgentsButton()
+                if width == .compact { AgentsButton() } else { SidebarSwitch() }
                 if let tab, let pane = model.focusedPane(in: tab) {
+                    if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
                     chatSwitch(pane)
                     actions(tab: tab, pane: pane)
                 }
             }
         }
         .toolbarBackground(SwiftUI.Color(theme.interface.window), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        // A wide screen has room for the space's name and its buttons in the tab row, so the
-        // bar above it would only take height away from the panes.
-        .toolbar(wide ? .hidden : .visible, for: .navigationBar)
+        .toolbarBackground(chrome == .bar ? .visible : .hidden, for: .navigationBar)
+        // In a row, the name and the buttons are in the tab row, so a bar would only take
+        // height from the panes.
+        .toolbar(chrome == .row ? .hidden : .visible, for: .navigationBar)
+        // With a side strip the bar holds only the buttons the system moves into the strip.
+        // What is left of it at the top is empty, so the tab row takes that place.
+        .ignoresSafeArea(.container, edges: chrome == .strip ? .top : [])
     }
 
     /// The bar title on a narrow screen: the space's name, with its machine under it.
@@ -71,8 +75,8 @@ struct SpaceScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// On a wide screen, the space's name and its machine in small type at the start of the
-    /// tab row. It is the only place that names the space while the spaces list is hidden.
+    /// Where there is no bar title, the space's name and its machine in small type at the start
+    /// of the tab row. It is the only place that names the space while the spaces list is hidden.
     private func title(_ space: Space) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(space.name)
@@ -83,7 +87,7 @@ struct SpaceScreen: View {
                 .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
         }
         .lineLimit(1)
-        .padding(.leading, model.sidebarShown ? 14 : 4)
+        .padding(.leading, chrome == .row && !model.sidebarShown ? 4 : 14)
         .padding(.trailing, 4)
         .frame(maxWidth: 170, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
@@ -109,11 +113,10 @@ struct SpaceScreen: View {
 
     /// The tab row's button that shows and hides the spaces list on a wide screen.
     private var sidebarSwitch: some View {
-        Button { withAnimation { model.toggleSidebar() } } label: { Image(systemName: "sidebar.left") }
+        SidebarSwitch()
             .font(.system(size: 17))
             .buttonStyle(RowButton(height: theme.metrics.tabBarHeight))
             .foregroundStyle(SwiftUI.Color(theme.interface.accent))
-            .accessibilityLabel(model.sidebarShown ? "Hide Spaces" : "Show Spaces")
     }
 
     /// The panes of a tab. On a narrow screen only the pane the person works in shows, with a
