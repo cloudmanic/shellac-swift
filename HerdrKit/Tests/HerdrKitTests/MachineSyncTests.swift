@@ -113,4 +113,19 @@ final class MachineSyncTests: XCTestCase {
         XCTAssertEqual(jump?.needsSystemSSH, true)
         XCTAssertNil(ResolvedHost.parse("usage: ssh"))
     }
+
+    /// Two Macs that typed the same name for one machine, and reach it at two addresses,
+    /// end with one entry: the one that carries the real address.
+    func testSameTypedNameAtTwoAddressesIsOne() {
+        var byNumber = MachineConfig(id: "b", name: "Autumn", sshHost: "autumn")
+        byNumber.user = "spicer"
+        byNumber.hostName = "100.91.89.27"
+        var byName = MachineConfig(id: "a", name: "Autumn", sshHost: "autumn")
+        byName.user = "spicer"
+        let cloud = MachineCloud(records: ["b": SyncedMachine(machine: byNumber, changed: 10)])
+        let result = MachineSync.merge(local: [byName], ledger: MachineCloud(), cloud: cloud, now: 20)
+        XCTAssertEqual(result.machines.map(\.id), ["b"])
+        XCTAssertEqual(result.cloud.records["a"]?.removed, true)
+        XCTAssertEqual(result.cloud.records["b"]?.removed, false)
+    }
 }

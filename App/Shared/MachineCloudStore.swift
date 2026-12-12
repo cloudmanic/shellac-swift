@@ -20,6 +20,7 @@ final class MachineCloudStore {
     private var observer: NSObjectProtocol?
     private var timer: Timer?
     private var lastSeen: Date?
+    private var lastData: Data?
 
     /// Opens the shared list. Nil when this run does not share: a run with its own settings
     /// folder must not change the person's real list.
@@ -41,6 +42,10 @@ final class MachineCloudStore {
             ) { [weak self] _ in self?.onChange?() }
             // Asks iCloud for the newest list now; the answer comes as a change notice.
             NSUbiquitousKeyValueStore.default.synchronize()
+            // iCloud does not promise a notice for each change, so the list is also looked at
+            // from time to time.
+            lastData = NSUbiquitousKeyValueStore.default.data(forKey: Self.key)
+            timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.checkStore() }
         }
     }
 
@@ -63,7 +68,17 @@ final class MachineCloudStore {
             lastSeen = modified
         } else {
             NSUbiquitousKeyValueStore.default.set(data, forKey: Self.key)
+            lastData = data
         }
+    }
+
+    /// Reports a change of the iCloud list that came without a notice.
+    private func checkStore() {
+        NSUbiquitousKeyValueStore.default.synchronize()
+        let now = NSUbiquitousKeyValueStore.default.data(forKey: Self.key)
+        guard now != lastData else { return }
+        lastData = now
+        onChange?()
     }
 
     /// When the stand-in file last changed.

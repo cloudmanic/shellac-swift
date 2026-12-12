@@ -97,6 +97,14 @@ public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
         guard let endpoint else { return "host:" + (sshHost ?? "").lowercased() + "/" + (session ?? "") }
         return "\(endpoint.user)@\(endpoint.host.lowercased()):\(endpoint.port)/\(session ?? "")"
     }
+
+    /// The same, by the name the person typed for the machine. Two devices can reach one
+    /// machine at two addresses, such as a name and a number, under the same typed name.
+    public var typedKey: String? {
+        guard let sshHost, let endpoint else { return nil }
+        let host = sshHost.split(separator: "@").last.map(String.init) ?? sshHost
+        return "\(endpoint.user)@\(host.lowercased()):\(endpoint.port)/\(session ?? "")"
+    }
 }
 
 /// The person's preferences. Unknown or missing keys fall back to defaults so a settings

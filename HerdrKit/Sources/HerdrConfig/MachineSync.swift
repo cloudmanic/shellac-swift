@@ -67,11 +67,19 @@ public enum MachineSync {
         }
         // Two devices can each have added the same machine. One entry is kept, the same one
         // on every device, and the other is removed everywhere.
-        var keeper: [String: String] = [:]
-        for (id, record) in merged.records.sorted(by: { $0.key < $1.key }) where !record.removed {
-            let key = record.machine.identityKey
-            if keeper[key] == nil { keeper[key] = id } else {
+        // An entry that carries the machine's real address goes first, because a device
+        // without the typed name in its SSH settings can still reach that one.
+        var seen = Set<String>()
+        let ordered = merged.records.filter { !$0.value.removed }.sorted {
+            let first = $0.value.machine.hostName != nil, second = $1.value.machine.hostName != nil
+            return first != second ? first : $0.key < $1.key
+        }
+        for (id, record) in ordered {
+            let keys = [record.machine.identityKey, record.machine.typedKey].compactMap { $0 }
+            if keys.contains(where: seen.contains) {
                 merged.records[id] = SyncedMachine(machine: record.machine, changed: now, removed: true)
+            } else {
+                seen.formUnion(keys)
             }
         }
         // The device's list keeps its order; machines from other devices go to the end.
