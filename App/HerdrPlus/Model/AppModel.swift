@@ -43,7 +43,7 @@ struct PicturePreview: Identifiable, Equatable {
 
 /// A one-field question, such as "rename this tab".
 /// Something in the sidebar that can be dragged, or dropped on.
-enum SidebarItem: Equatable {
+enum SidebarItem: Hashable {
     case project(String)
     case space(SpaceRef)
 }
@@ -146,10 +146,10 @@ final class AppModel: ObservableObject {
     /// The git state of each space's folder, by machine id and folder.
     @Published var git: [String: GitStatus] = [:]
     /// The sidebar item being dragged, and where it would land if dropped now.
-    var sidebarDrag: SidebarItem?
+    @Published var sidebarDrag: SidebarItem?
     @Published var sidebarDrop: SidebarDrop?
-    /// The row the pointer is over during a sidebar drag.
-    private var sidebarHover: SidebarItem?
+    /// Where each sidebar row is, so a drag can tell which row the pointer is over.
+    var sidebarFrames: [SidebarItem: CGRect] = [:]
     /// The tab being dragged in the tab bar, while a drag is under way.
     @Published var tabDrag: TabDrag?
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a
@@ -816,24 +816,28 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Notes the row the pointer is over during a drag, and where a drop would land.
-    func hoverSidebar(_ hovered: SidebarItem, upperHalf: Bool) {
-        sidebarHover = hovered
-        let landing = sidebarLanding(for: hovered, upperHalf: upperHalf)
-        if landing != sidebarDrop { sidebarDrop = landing }
+    /// Follows a drag of a sidebar row: finds the row at the pointer's height and notes where
+    /// a drop would land. Only the height counts, so the pointer can stray to the side.
+    func dragSidebar(_ item: SidebarItem, to y: CGFloat) {
+        if sidebarDrag != item { sidebarDrag = item }
+        guard let (hovered, frame) = sidebarFrames.first(where: { $0.value.minY <= y && y < $0.value.maxY }) else {
+            // Between two rows the last landing place holds, so the line does not flicker.
+            if !sidebarFrames.values.contains(where: { abs($0.midY - y) < $0.height / 2 + 12 }) { sidebarDrop = nil }
+            return
+        }
+        hoverSidebar(hovered, upperHalf: y < frame.midY)
     }
 
-    /// The pointer left a row. The landing place goes only when no other row took over.
-    func leaveSidebar(_ hovered: SidebarItem) {
-        guard sidebarHover == hovered else { return }
-        sidebarHover = nil
-        sidebarDrop = nil
+    /// Notes the row the pointer is over during a drag, and where a drop would land.
+    func hoverSidebar(_ hovered: SidebarItem, upperHalf: Bool) {
+        let landing = sidebarLanding(for: hovered, upperHalf: upperHalf)
+        if landing != sidebarDrop { sidebarDrop = landing }
     }
 
     /// Ends a sidebar drag: moves the dragged item to the landing place, if there is one.
     @discardableResult
     func dropSidebarItem() -> Bool {
-        defer { sidebarDrag = nil; sidebarDrop = nil; sidebarHover = nil }
+        defer { sidebarDrag = nil; sidebarDrop = nil }
         guard let drag = sidebarDrag, let drop = sidebarDrop else { return false }
         switch (drag, drop.target) {
         case (.project(let name), .project(let target)):

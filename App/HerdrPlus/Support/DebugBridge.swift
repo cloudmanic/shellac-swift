@@ -155,7 +155,10 @@ final class DebugBridge {
                 item = all.first { $0.space.name == name }.map { .space($0.ref) }
             }
             guard let item else { break }
-            if parts.count == 1 { model.sidebarDrag = item } else { model.hoverSidebar(item, upperHalf: parts.last != "lower") }
+            if parts.count == 1 { model.sidebarDrag = item; break }
+            // Goes through the rows' reported frames, as a real drag does.
+            guard let drag = model.sidebarDrag, let frame = model.sidebarFrames[item] else { break }
+            model.dragSidebar(drag, to: parts.last == "lower" ? frame.maxY - 1 : frame.minY + 1)
         case "sidebar-drop": model.dropSidebarItem()
         case "sidebar-dump":
             // Writes the sidebar's order: each project, its spaces and their worktrees.

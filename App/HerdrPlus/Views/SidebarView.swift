@@ -8,7 +8,6 @@
 
 import HerdrKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The tree line in front of a worktree row: down from the row above, then across to the
 /// row's name. It runs on to the next row unless this is the last worktree.
@@ -63,7 +62,6 @@ struct SpaceRow: View {
     /// The edge where a dragged item would land, when it would land beside this row.
     var landing: VerticalEdge?
     @State private var hovering = false
-    @State private var height: CGFloat = 0
 
     var body: some View {
         let selected = model.selection == entry.ref
@@ -133,10 +131,9 @@ struct SpaceRow: View {
         )
         .contentShape(Rectangle())
         .overlay(alignment: landing == .top ? .top : .bottom) { if landing != nil { LandingLine() } }
-        .background(GeometryReader { box in SwiftUI.Color.clear.onAppear { height = box.size.height }.onChange(of: box.size.height) { height = $1 } })
         .onHover { hovering = $0 }
         .onTapGesture { model.select(entry.ref) }
-        .sidebarItem(.space(entry.ref), height: height, model: model)
+        .sidebarItem(.space(entry.ref), model: model)
         .contextMenu { menu }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -183,48 +180,32 @@ struct LandingLine: View {
     }
 }
 
-/// Reads the pointer during a sidebar drag for one row, and performs the drop.
-struct SidebarDropDelegate: DropDelegate {
-    /// Marks a drag that started in the sidebar, so a file dragged in from outside is not
-    /// taken for one.
-    static let marker = "herdr-plus-sidebar-item"
+/// The place of each sidebar row that can be dragged, in the list's own space.
+struct SidebarFramesKey: PreferenceKey {
+    static let defaultValue: [SidebarItem: CGRect] = [:]
 
-    let item: SidebarItem
-    let height: CGFloat
-    let model: AppModel
-
-    /// Only a drag that started in the sidebar can land here.
-    func validateDrop(info: DropInfo) -> Bool {
-        model.sidebarDrag != nil && info.itemProviders(for: [.data]).contains { $0.suggestedName == Self.marker }
+    /// Joins the frames reported by each row.
+    static func reduce(value: inout [SidebarItem: CGRect], nextValue: () -> [SidebarItem: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
     }
-
-    /// Tells the model which half of the row the pointer is in.
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        model.hoverSidebar(item, upperHalf: info.location.y < height / 2)
-        return DropProposal(operation: model.sidebarDrop == nil ? .forbidden : .move)
-    }
-
-    /// The pointer came over the row.
-    func dropEntered(info: DropInfo) { model.hoverSidebar(item, upperHalf: info.location.y < height / 2) }
-
-    /// The pointer left the row.
-    func dropExited(info: DropInfo) { model.leaveSidebar(item) }
-
-    /// The item was let go over the row.
-    func performDrop(info: DropInfo) -> Bool { model.dropSidebarItem() }
 }
 
 extension View {
-    /// Makes a sidebar row something that can be dragged, and a place to drop on.
-    func sidebarItem(_ item: SidebarItem, height: CGFloat, model: AppModel) -> some View {
-        onDrag {
-            model.sidebarDrag = item
-            // The drag carries no text, so a terminal or a text box does not take it.
-            let provider = NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.data.identifier)
-            provider.suggestedName = SidebarDropDelegate.marker
-            return provider
-        }
-        .onDrop(of: [.data], delegate: SidebarDropDelegate(item: item, height: height, model: model))
+    /// The name of the space that sidebar rows report their frames in.
+    static var sidebarList: String { "sidebar-list" }
+
+    /// Makes a sidebar row something that can be dragged, and a place to drop on. The drag
+    /// is a plain gesture and not a system drag, so a click on the row still selects it.
+    func sidebarItem(_ item: SidebarItem, model: AppModel) -> some View {
+        opacity(model.sidebarDrag == item ? 0.4 : 1)
+            .background(GeometryReader { box in
+                SwiftUI.Color.clear.preference(key: SidebarFramesKey.self, value: [item: box.frame(in: .named(Self.sidebarList))])
+            })
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.sidebarList))
+                    .onChanged { model.dragSidebar(item, to: $0.location.y) }
+                    .onEnded { _ in model.dropSidebarItem() }
+            )
     }
 }
 
@@ -273,7 +254,7 @@ struct ProjectSection: View {
             .onHover { hovering = $0 }
             .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { model.toggleCollapsed(project.name) } }
             .overlay(alignment: .bottom) { if drop != nil, !draggingProject { LandingLine() } }
-            .sidebarItem(.project(project.name), height: 26, model: model)
+            .sidebarItem(.project(project.name), model: model)
             .contextMenu {
                 Button("New Space…") { model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name) }
                 if project.name != ProjectTree.unnamedProject {
@@ -576,6 +557,8 @@ struct SidebarView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
+                .coordinateSpace(name: Self.sidebarList)
+                .onPreferenceChange(SidebarFramesKey.self) { model.sidebarFrames = $0 }
             }
             TrialBanner()
             MachineStrip()
