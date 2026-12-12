@@ -212,8 +212,6 @@ struct InboxView: View {
             }
         }
         .frame(width: 360)
-        // The rings show what is new while the list is open; after that the person has seen it.
-        .onDisappear { model.markAllSeen() }
     }
 }
 
