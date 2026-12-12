@@ -1,3 +1,3 @@
-module github.com/cloudmanic/herdr-plus/server
+module github.com/cloudmanic/shellac/server
 
 go 1.27

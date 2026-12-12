@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # release.sh
-# Herdr Plus
+# Shellac
 #
 # Created on 2026-12-10.
 # Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -16,12 +16,12 @@
 set -e
 cd "$(dirname "$0")/.."
 IDENTITY="Developer ID Application: Cloudmanic Labs, LLC (AA76KHYRNV)"
-APP="build/Build/Products/Release/Herdr Plus.app"
+APP="build/Build/Products/Release/Shellac.app"
 SPARKLE_BIN="build/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
 scripts/build.sh Release >/dev/null
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
-ZIP="dist/HerdrPlus-$VERSION.zip"
+ZIP="dist/Shellac-$VERSION.zip"
 
 # The update library ships helper programs with its own signature. Apple only accepts
 # them signed by us, with the hardened runtime, innermost first.
@@ -48,5 +48,5 @@ fi
 
 # Writes dist/appcast.xml, signed with the update key. The key is read from a file, because
 # reading it from the keychain stops to ask a person.
-"$SPARKLE_BIN/generate_appcast" --ed-key-file "$HOME/.config/herdr-plus/sparkle-update-key" --download-url-prefix "https://herdrplus.com/downloads/" dist >/dev/null
+"$SPARKLE_BIN/generate_appcast" --ed-key-file "$HOME/.config/shellac/sparkle-update-key" --download-url-prefix "https://shellacapp.com/downloads/" dist >/dev/null
 echo "Ready: $ZIP and dist/appcast.xml"

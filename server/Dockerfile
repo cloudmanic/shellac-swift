@@ -1,5 +1,5 @@
 # Dockerfile
-# Herdr Plus
+# Shellac
 #
 # Created on 2026-12-11.
 # Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.

@@ -4,9 +4,9 @@
   Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.
 -->
 
-# Herdr Plus — Version 1 Build Plan
+# Shellac — Version 1 Build Plan
 
-Herdr Plus is a native Mac app. It is a client for Herdr Core (`hc`), which runs on each machine and keeps the terminals alive. Version 1 is Mac only. iPhone and iPad come later and reuse the same core code.
+Shellac is a native Mac app. It is a client for Herdr Core (`hc`), which runs on each machine and keeps the terminals alive. Version 1 is Mac only. iPhone and iPad come later and reuse the same core code.
 
 ## 1. Decisions already made
 
@@ -19,7 +19,7 @@ Herdr Plus is a native Mac app. It is a client for Herdr Core (`hc`), which runs
 | Structure | Project > Space > Tab > Panels. A worktree is a child space. |
 | Projects across machines | Yes. A project is a name. Spaces on different machines with the same project name show together. |
 | Where the layout is saved | In each machine's Core storage box (a Core "document"), in our own format. |
-| Our folder | `~/.herdr-plus/`, always with subfolders. |
+| Our folder | `~/.shellac/`, always with subfolders. |
 | Chat mode | Version 2. |
 | Themes | Light, dark, and system in v1. Every visual value comes from a theme, so custom themes are possible later. |
 
@@ -48,14 +48,14 @@ The app is split into small Swift packages. Everything except the last two has n
 
 | Package | Job |
 |---|---|
-| `HerdrProtocol` | Speaks Core's language: JSON-RPC messages and the binary frames for terminal streams. Generated and checked against `hc schema`. |
-| `HerdrTransport` | Carries the bytes. v1 has one carrier: a child process. `ssh <host> hc connect` for remote, `hc connect` for local. The iPhone later adds a second carrier. |
-| `HerdrSession` | One live connection per machine. Handshake, event subscription, reconnect with back-off, connection state. |
-| `HerdrLayout` | The Project > Space > Tab > Panel model. Reads and writes the Core document. Merges all machines into one tree. |
-| `HerdrWorktrees` | Runs the git commands on the remote machine through Core. |
-| `HerdrTheme` | Design tokens: colors, fonts, spacing, corner sizes, terminal palette. Nothing in the UI uses a fixed value. |
-| `HerdrTerminalView` (Mac) | The terminal display. Wraps the terminal engine chosen in Milestone 0. |
-| `HerdrPlusApp` (Mac) | The app itself: windows, sidebar, tabs, settings. SwiftUI, with AppKit where SwiftUI is weak (split panels, key handling). |
+| `ShellacProtocol` | Speaks Core's language: JSON-RPC messages and the binary frames for terminal streams. Generated and checked against `hc schema`. |
+| `ShellacTransport` | Carries the bytes. v1 has one carrier: a child process. `ssh <host> hc connect` for remote, `hc connect` for local. The iPhone later adds a second carrier. |
+| `ShellacSession` | One live connection per machine. Handshake, event subscription, reconnect with back-off, connection state. |
+| `ShellacLayout` | The Project > Space > Tab > Panel model. Reads and writes the Core document. Merges all machines into one tree. |
+| `ShellacWorktrees` | Runs the git commands on the remote machine through Core. |
+| `ShellacTheme` | Design tokens: colors, fonts, spacing, corner sizes, terminal palette. Nothing in the UI uses a fixed value. |
+| `ShellacTerminalView` (Mac) | The terminal display. Wraps the terminal engine chosen in Milestone 0. |
+| `ShellacApp` (Mac) | The app itself: windows, sidebar, tabs, settings. SwiftUI, with AppKit where SwiftUI is weak (split panels, key handling). |
 
 ### Connection rules
 
@@ -68,9 +68,9 @@ The app is split into small Swift packages. Everything except the last two has n
 
 ### Layout rules
 
-- One Core document per machine, named `herdr-plus`. It holds that machine's spaces, tabs, and panel splits.
+- One Core document per machine, named `shellac`. It holds that machine's spaces, tabs, and panel splits.
 - Each space has a `project` name. The app groups spaces from all machines by this name.
-- Each terminal gets labels `herdr-plus.space=<id>` and `herdr-plus.tab=<id>`. A terminal with no labels (for example one made by the official app or by `hc run`) shows in an "Unsorted" list. The person can move it into a space.
+- Each terminal gets labels `shellac.space=<id>` and `shellac.tab=<id>`. A terminal with no labels (for example one made by the official app or by `hc run`) shows in an "Unsorted" list. The person can move it into a space.
 - Core tells every connected client when the document changes. Two Macs, or later a Mac and an iPhone, stay the same.
 - Saves use Core's version check. If two clients save at the same time, the app reloads, merges, and saves again.
 - Things that are personal to one device stay on that device: which tab is in front, window size, sidebar width.
@@ -78,7 +78,7 @@ The app is split into small Swift packages. Everything except the last two has n
 ### Worktree rules
 
 - A worktree is a space with a link to its parent space. It shows indented under the parent, the same as the TUI.
-- Checkout path on the remote machine: `~/.herdr-plus/worktrees/<repo>/<branch-slug>`.
+- Checkout path on the remote machine: `~/.shellac/worktrees/<repo>/<branch-slug>`.
 - Create: use the branch if it exists, else make it from a base branch or `HEAD`.
 - Remove: `git worktree remove`. The branch is never deleted. The app refuses if there are unsaved changes, unless the person confirms.
 
@@ -87,7 +87,7 @@ The app is split into small Swift packages. Everything except the last two has n
 On the Mac:
 
 ```
-~/.herdr-plus/
+~/.shellac/
   config/        settings.json, machines.json, keys.json   (safe to put in Git)
   themes/        reserved for custom themes later           (safe to put in Git)
   cache/         never in Git
@@ -97,7 +97,7 @@ On the Mac:
 On each remote machine:
 
 ```
-~/.herdr-plus/
+~/.shellac/
   worktrees/<repo>/<branch-slug>/
 ```
 
@@ -122,7 +122,7 @@ Small test programs, not the real app.
 
 ### Milestone 1 — Connection layer
 
-`HerdrProtocol`, `HerdrTransport`, `HerdrSession`. Add, rename, and remove machines. Connection states: connecting, connected, reconnecting, needs login, Core not installed, unreachable.
+`ShellacProtocol`, `ShellacTransport`, `ShellacSession`. Add, rename, and remove machines. Connection states: connecting, connected, reconnecting, needs login, Core not installed, unreachable.
 
 **Done when:** the app shows all your machines and their live terminal lists, and survives sleep and Wi-Fi changes.
 
@@ -174,16 +174,14 @@ Code signing and Apple notarization. Automatic updates. License key check for th
 | A person's SSH key needs a passphrase and no agent holds it. | The app shows "needs login" and explains the fix. It does not ask for the passphrase. |
 | Core has no password of its own. SSH is the only lock. | The app never opens a network port and never shares the Core connection. |
 | Herdr could ship the same features in its own app. | Our difference is design quality, projects, and a real native iPhone app later. |
-| The name. "Herdr" is their brand. | Decide before any public release. See section 6. |
 
 ## 6. Things to decide later
 
 None of these block the start.
 
-1. **Product name.** "Herdr Plus" uses their brand name. For a product we sell, a different name is safer.
-2. **Oldest macOS version to support.** Suggested: the current version and the one before it.
-3. **Payment and license service** for the one-time purchase.
-4. **Price.**
+1. **Oldest macOS version to support.** Suggested: the current version and the one before it.
+2. **Payment and license service** for the one-time purchase.
+3. **Price.**
 
 ## 7. After version 1
 
@@ -198,11 +196,11 @@ None of these block the start.
 
 Milestones 0 to 7 are built and checked.
 
-- **Notarization.** Apple accepted version 0.1.0. The download is `dist/HerdrPlus-0.1.0.zip`.
-- **Automatic updates.** The app reads `https://herdrplus.com/appcast.xml`. A test on this Mac updated 0.1.0 to 0.1.1 by itself.
+- **Notarization.** Apple accepted version 0.1.0. The download is `dist/Shellac-0.1.0.zip`.
+- **Automatic updates.** The app reads `https://shellacapp.com/appcast.xml`. A test on this Mac updated 0.1.0 to 0.1.1 by itself.
 - **Crash reports.** After a crash, the app offers to send the report macOS wrote. It goes through the person's own mail program to `support@cloudmanic.com` (set in `CrashReporter.swift`). Nothing is sent without a click.
 - **Download page.** `site/index.html`. It is not on the web yet.
-- **License.** The app checks keys, `scripts/make-license.swift` makes them, and Settings has a "Buy a License…" button that opens `https://herdrplus.com/buy`.
+- **License.** The app checks keys, `scripts/make-license.swift` makes them, and Settings has a "Buy a License…" button that opens `https://shellacapp.com/buy`.
 
 To put it on the web: upload `site/` to the website, the zip to `/downloads/`, and `dist/appcast.xml` to the top folder.
 
@@ -215,9 +213,9 @@ Paused. The owner set selling aside to focus on features. These steps are not pa
 3. Host `server/` (it has a Dockerfile) and send `/buy` and `/buy/thanks` on the website to it.
 4. Upload `site/`, the zip, and `dist/appcast.xml`.
 
-Decided: the name stays "Herdr Plus". The owner already publishes a product under this name at herdrplus.com, so the app follows it. The download page says that Herdr Core is a separate project.
+The product name is "Shellac", and its site is shellacapp.com. The download page says that Herdr Core is a separate project.
 
-Keys kept outside the repo, in `~/.config/herdr-plus/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
+Keys kept outside the repo, in `~/.config/shellac/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
 
 ## Chat view (added 2026-12-11)
 
@@ -226,7 +224,7 @@ A pane can show its agent as a chat. `⌘/` switches the focused pane between th
 How it works:
 
 - Claude Code writes its conversation to a file on the machine where it runs. Core gives the app the agent's process id. The app finds the file from that and reads the new part about once a second, through Core (`machine.exec`).
-- `HerdrKit/Sources/HerdrChat` holds the reader. `ClaudeTranscript` turns the file's lines into chat entries. `ChatFeed` follows the file.
+- `ShellacKit/Sources/ShellacChat` holds the reader. `ClaudeTranscript` turns the file's lines into chat entries. `ChatFeed` follows the file.
 - A message typed in the chat is pasted into the agent through the terminal's own stream and sent with Return, which is the same as typing it in the terminal. Core's `terminal.send` is not used, because it waits up to a minute when someone typed in the terminal a moment before. The stop button uses `terminal.interrupt`.
 - When the agent asks a permission question, the chat shows a banner with a button that opens the terminal.
 - A picture can be pasted (`⌘V`) or dropped into the chat box. On send, the app copies it to the agent's machine (`terminal.put`) and pastes its path into the agent alone, which is how Claude Code attaches a picture. The picture then shows in the chat from the conversation file, so it also shows on other devices.
@@ -237,7 +235,7 @@ How it works:
 - Chat status line: under the message box, the agent's model, effort, git branch and how full its context is, read from the conversation file. The model and the effort open a menu that sends `/model` or `/effort`. A pane's right-click menu has Show Chat / Show Terminal when an agent runs in it.
 - Git in the sidebar: a space whose folder is in a git checkout shows its branch under its name, after the machine name, with `↓` for commits to pull and `↑` for commits to push. A worktree row shows only the arrows. The app reads this every few seconds and never fetches.
 - Tables in chat: a Markdown table in an answer shows as a real table. Short columns keep their width; long ones share the rest and wrap.
-- Machine to machine: Herdr Plus tests `ssh` between every pair of machines and adds each machine that can be reached to the other's Herdr Core list (`hc machine add`), so agents can use `hc send machine/t7` with no app in the middle. It checks at start, when a machine connects, and when a machine is added or removed. It removes only the names it added (kept in `~/.herdr-plus/links/` on each machine). Settings > Machines shows each pair that fails and why. Herdr Plus does not set up SSH keys.
+- Machine to machine: Shellac tests `ssh` between every pair of machines and adds each machine that can be reached to the other's Herdr Core list (`hc machine add`), so agents can use `hc send machine/t7` with no app in the middle. It checks at start, when a machine connects, and when a machine is added or removed. It removes only the names it added (kept in `~/.shellac/links/` on each machine). Settings > Machines shows each pair that fails and why. Shellac does not set up SSH keys.
 - Sidebar order: drag a project or a space to reorder it; a line shows where it lands. A space can be dragged into another project. A worktree moves only among the worktrees of its space. A space's place is saved with the space on its machine (`order`), so every device shows the same order; project order is saved on this device.
 - The chat sits in a centered column. A setting, and ⇧⌘F, let it use the full width of its pane.
 - A picture that a tool returned shows inside the tool's card when the card is open.

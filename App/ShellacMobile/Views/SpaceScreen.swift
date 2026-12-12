@@ -1,0 +1,317 @@
+//
+// SpaceScreen.swift
+// Shellac
+//
+// Created on 2026-12-11.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import ShellacKit
+import SwiftUI
+
+/// One space: its tabs in a strip, and the panes of the front tab. A wide screen shows all
+/// the panes of a tab in their splits. A narrow screen shows one pane at a time.
+struct SpaceScreen: View {
+    @EnvironmentObject private var model: MobileModel
+    @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var width
+    let ref: SpaceRef
+
+    var body: some View {
+        let space = model.space(ref)
+        let tab = model.selectedTab(in: ref)
+        VStack(spacing: 0) {
+            if let space, let tab {
+                TabStrip(ref: ref, space: space, selected: tab.id)
+                Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
+                panes(of: tab)
+            }
+        }
+        .background(SwiftUI.Color(theme.interface.content))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { title(space) }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if width == .compact { AgentsButton() }
+                if let tab, let pane = model.focusedPane(in: tab) {
+                    if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
+                    chatSwitch(pane)
+                    actions(tab: tab, pane: pane)
+                }
+            }
+        }
+        .toolbarBackground(SwiftUI.Color(theme.interface.window), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+    }
+
+    /// The space's name, with its machine under it.
+    private func title(_ space: Space?) -> some View {
+        VStack(spacing: 1) {
+            Text(space?.name ?? "")
+                .font(.system(size: theme.metrics.uiFontSize, weight: .semibold))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+            Text(model.machine(ref.machineID)?.name ?? "")
+                .font(.system(size: theme.metrics.uiFontSize - 5))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The panes of a tab. On a narrow screen only the pane the person works in shows, with a
+    /// row to choose another one when the tab has several.
+    @ViewBuilder private func panes(of tab: LayoutTab) -> some View {
+        let ids = tab.root.paneIDs
+        let focused = model.focusedPane(in: tab) ?? ids.first ?? ""
+        if width == .compact {
+            if ids.count > 1 { PanePicker(ref: ref, tab: tab, focused: focused) }
+            PaneView(machineID: ref.machineID, paneID: focused, marked: false).id(focused)
+        } else if let zoomed = model.zoomedPane(in: tab) {
+            PaneView(machineID: ref.machineID, paneID: zoomed, marked: false).id(zoomed)
+        } else {
+            PaneTree(node: tab.root, machineID: ref.machineID, focused: focused, several: ids.count > 1)
+        }
+    }
+
+    /// True when a zoom has something to do: the screen shows the tab's splits, and the tab
+    /// has more than one pane. A narrow screen shows one pane at a time already.
+    private func canZoom(_ tab: LayoutTab) -> Bool {
+        width != .compact && tab.root.paneIDs.count > 1
+    }
+
+    /// The button that makes the pane the person works in fill the tab, and puts the other
+    /// panes back.
+    private func zoomSwitch(tab: LayoutTab, pane: String) -> some View {
+        let zoomed = model.zoomedPane(in: tab) != nil
+        return Button { model.toggleZoom(pane, in: tab) } label: {
+            Image(systemName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        .accessibilityLabel(zoomed ? "Show All Panes" : "Zoom Pane")
+    }
+
+    /// The switch between the terminal and the chat view of the pane the person works in.
+    private func chatSwitch(_ pane: String) -> some View {
+        let chat = model.isChat(machineID: ref.machineID, paneID: pane)
+        return Button { model.setChat(!chat, machineID: ref.machineID, paneID: pane) } label: {
+            Image(systemName: chat ? "terminal" : "bubble.left.and.bubble.right")
+        }
+        .accessibilityLabel(chat ? "Show Terminal" : "Show Chat")
+    }
+
+    /// What can be done to the front tab and its pane.
+    private func actions(tab: LayoutTab, pane: String) -> some View {
+        Menu {
+            Section {
+                Button("New Tab", systemImage: "plus") { model.addTab(to: ref) }
+                Button("Split Right", systemImage: "rectangle.split.2x1") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .horizontal) }
+                Button("Split Down", systemImage: "rectangle.split.1x2") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .vertical) }
+                if canZoom(tab) {
+                    let zoomed = model.zoomedPane(in: tab) != nil
+                    Button(zoomed ? "Show All Panes" : "Zoom Pane", systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                        model.toggleZoom(pane, in: tab)
+                    }
+                }
+            }
+            Section {
+                Button("Rename Tab", systemImage: "pencil") {
+                    model.prompt = MobilePrompt(title: "Rename Tab", value: tab.name) { model.renameTab(tab.id, in: ref, to: $0) }
+                }
+                if tab.root.paneIDs.count > 1 {
+                    Button("Close Pane", systemImage: "xmark.rectangle", role: .destructive) { model.confirmClosePane(machineID: ref.machineID, paneID: pane) }
+                }
+                Button("Close Tab", systemImage: "xmark", role: .destructive) { model.confirmCloseTab(tab.id, in: ref) }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Tab Actions")
+    }
+}
+
+/// The tabs of a space, side by side. The strip scrolls when the tabs do not fit.
+private struct TabStrip: View {
+    @EnvironmentObject private var model: MobileModel
+    @Environment(\.theme) private var theme
+    let ref: SpaceRef
+    let space: Space
+    let selected: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(space.tabs) { tab in chip(tab).id(tab.id) }
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .onChange(of: selected) { _, id in withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            }
+            Button { model.addTab(to: ref) } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 44, height: theme.metrics.tabBarHeight)
+            }
+            .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+            .accessibilityLabel("New Tab")
+        }
+        .frame(height: theme.metrics.tabBarHeight)
+        .background(SwiftUI.Color(theme.interface.window))
+    }
+
+    /// One tab: the state of its agents and its name. A long press opens what can be done to it.
+    private func chip(_ tab: LayoutTab) -> some View {
+        let on = tab.id == selected
+        return Button { model.selectTab(tab.id, in: ref) } label: {
+            HStack(spacing: 7) {
+                StatusDot(state: model.aggregateState(machineID: ref.machineID, paneIDs: tab.root.paneIDs), size: 7)
+                Text(tab.name)
+                    .font(.system(size: theme.metrics.uiFontSize - 2, weight: on ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: theme.metrics.tabBarHeight - 12)
+            .foregroundStyle(SwiftUI.Color(on ? theme.interface.textPrimary : theme.interface.textSecondary))
+            .background(SwiftUI.Color(on ? theme.interface.selection : theme.interface.hover), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .contextMenu {
+            Button("Rename", systemImage: "pencil") {
+                model.prompt = MobilePrompt(title: "Rename Tab", value: tab.name) { model.renameTab(tab.id, in: ref, to: $0) }
+            }
+            Button("Close Tab", systemImage: "xmark", role: .destructive) { model.confirmCloseTab(tab.id, in: ref) }
+        }
+    }
+}
+
+/// On a narrow screen, the row that chooses which pane of the tab shows.
+private struct PanePicker: View {
+    @EnvironmentObject private var model: MobileModel
+    @Environment(\.theme) private var theme
+    let ref: SpaceRef
+    let tab: LayoutTab
+    let focused: String
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(tab.root.paneIDs.enumerated()), id: \.element) { index, pane in
+                    let terminal = model.terminal(machineID: ref.machineID, paneID: pane)
+                    let on = pane == focused
+                    Button { model.paneFocused(machineID: ref.machineID, paneID: pane) } label: {
+                        HStack(spacing: 6) {
+                            StatusDot(state: terminal?.agentState, size: 6)
+                            Text(terminal?.displayName ?? "Pane \(index + 1)").lineLimit(1)
+                        }
+                        .font(.system(size: theme.metrics.uiFontSize - 4, weight: on ? .semibold : .regular))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .foregroundStyle(SwiftUI.Color(on ? theme.interface.textPrimary : theme.interface.textSecondary))
+                        .overlay(Capsule().stroke(SwiftUI.Color(on ? theme.interface.accent : theme.interface.border)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .background(SwiftUI.Color(theme.interface.content))
+    }
+}
+
+/// Draws a tab's panes in their splits, each with the share of the room that was saved for it.
+private struct PaneTree: View {
+    @Environment(\.theme) private var theme
+    let node: PaneNode
+    let machineID: String
+    let focused: String
+    let several: Bool
+
+    var body: some View {
+        switch node {
+        case .pane(let pane):
+            PaneView(machineID: machineID, paneID: pane.id, marked: several && pane.id == focused).id(pane.id)
+        case .split(let split):
+            GeometryReader { area in
+                let gap = CGFloat(theme.metrics.paneGap)
+                let horizontal = split.axis == .horizontal
+                let room = (horizontal ? area.size.width : area.size.height) - gap * CGFloat(max(split.children.count - 1, 0))
+                let layout = horizontal ? AnyLayout(HStackLayout(spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
+                layout {
+                    ForEach(Array(split.children.enumerated()), id: \.offset) { index, child in
+                        let share = index < split.fractions.count ? split.fractions[index] : 1 / Double(split.children.count)
+                        PaneTree(node: child, machineID: machineID, focused: focused, several: several)
+                            .frame(width: horizontal ? max(room * share, 0) : nil, height: horizontal ? nil : max(room * share, 0))
+                    }
+                }
+            }
+            .background(SwiftUI.Color(theme.interface.divider))
+        }
+    }
+}
+
+/// One pane: its terminal, or its chat, or a note on why there is nothing to show.
+struct PaneView: View {
+    @EnvironmentObject private var model: MobileModel
+    @Environment(\.theme) private var theme
+    let machineID: String
+    let paneID: String
+    /// True to mark this pane as the one the person works in, among several.
+    let marked: Bool
+
+    var body: some View {
+        Group {
+            if let terminal = model.terminal(machineID: machineID, paneID: paneID) {
+                if model.isChat(machineID: machineID, paneID: paneID), let feed = model.chatFeed(machineID: machineID, paneID: paneID) {
+                    ChatScreen(
+                        machineID: machineID, paneID: paneID, terminal: terminal, feed: feed,
+                        input: model.chatComposer(machineID: machineID, paneID: paneID)
+                    )
+                } else {
+                    TerminalSurface(controller: model.paneTerminal(machineID: machineID, paneID: paneID))
+                        .padding(.horizontal, theme.metrics.panePadding)
+                        .background(SwiftUI.Color(theme.terminal.background))
+                }
+            } else {
+                empty
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if marked { Rectangle().fill(SwiftUI.Color(theme.interface.accent)).frame(height: 2) }
+        }
+        .simultaneousGesture(TapGesture().onEnded { model.paneFocused(machineID: machineID, paneID: paneID) })
+        .onAppear { model.markSeen(machineID: machineID, paneID: paneID) }
+        .onChange(of: model.terminal(machineID: machineID, paneID: paneID)?.turn) { _, _ in
+            // An agent that finishes while its pane is on screen has been seen.
+            model.markSeen(machineID: machineID, paneID: paneID)
+        }
+    }
+
+    /// Shown when the pane has no terminal: the machine is away, or the shell has ended.
+    private var empty: some View {
+        let connected = model.session(machineID)?.phase == .connected
+        return VStack(spacing: 12) {
+            if connected {
+                Image(systemName: "terminal")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                Text("No terminal in this pane")
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                Button("Start a Terminal") { model.startTerminal(machineID: machineID, paneID: paneID) }
+                    .buttonStyle(.bordered)
+            } else {
+                ProgressView()
+                Text(model.machine(machineID).map { model.statusText($0) } ?? "Not connected")
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .font(.system(size: theme.metrics.uiFontSize))
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SwiftUI.Color(theme.interface.content))
+    }
+}

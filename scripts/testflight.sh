@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # testflight.sh
-# Herdr Plus
+# Shellac
 #
 # Created on 2026-12-11.
 # Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -15,14 +15,14 @@
 
 set -e
 cd "$(dirname "$0")/.."
-ARCHIVE="build-ios/HerdrPlusMobile.xcarchive"
+ARCHIVE="build-ios/ShellacMobile.xcarchive"
 OUT="build-ios/export"
 BUILD=$(date +%Y%m%d%H%M)
 AUTH="-allowProvisioningUpdates -authenticationKeyPath $ASC_KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER"
 
 xcodegen generate >/dev/null
 rm -rf "$ARCHIVE" "$OUT"
-xcodebuild -project HerdrPlus.xcodeproj -scheme HerdrPlusMobile -configuration Release \
+xcodebuild -project Shellac.xcodeproj -scheme ShellacMobile -configuration Release \
   -derivedDataPath build-ios -skipPackagePluginValidation -destination "generic/platform=iOS" \
   -archivePath "$ARCHIVE" CURRENT_PROJECT_VERSION="$BUILD" $AUTH archive
 

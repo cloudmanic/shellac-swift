@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # dev-run.sh
-# Herdr Plus
+# Shellac
 #
 # Created on 2026-12-10.
 # Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -15,8 +15,8 @@ set -e
 cd "$(dirname "$0")/.."
 HOME_DIR="${1:?usage: dev-run.sh <home-folder>}"
 mkdir -p "$HOME_DIR/config" "$HOME_DIR/cache"
-[ -f "$HOME_DIR/config/machines.json" ] || echo '[{"id":"local","name":"This Mac","session":"hpdev"}]' > "$HOME_DIR/config/machines.json"
-pkill -f "Debug/Herdr Plus.app/Contents/MacOS/Herdr Plus" 2>/dev/null || true
+[ -f "$HOME_DIR/config/machines.json" ] || echo '[{"id":"local","name":"This Mac","session":"shellac-dev"}]' > "$HOME_DIR/config/machines.json"
+pkill -f "Debug/Shellac.app/Contents/MacOS/Shellac" 2>/dev/null || true
 sleep 0.5
 : > "$HOME_DIR/cache/debug-commands"
-HERDR_PLUS_HOME="$HOME_DIR" HERDR_PLUS_DEBUG_BRIDGE=1 HERDR_PLUS_SSH_OPTIONS="${HERDR_PLUS_SSH_OPTIONS:-}" nohup "build/Build/Products/Debug/Herdr Plus.app/Contents/MacOS/Herdr Plus" > "$HOME_DIR/cache/app.log" 2>&1 &
+SHELLAC_HOME="$HOME_DIR" SHELLAC_DEBUG_BRIDGE=1 SHELLAC_SSH_OPTIONS="${SHELLAC_SSH_OPTIONS:-}" nohup "build/Build/Products/Debug/Shellac.app/Contents/MacOS/Shellac" > "$HOME_DIR/cache/app.log" 2>&1 &

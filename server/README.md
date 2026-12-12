@@ -20,7 +20,7 @@ Run the server with these values:
 | `STRIPE_SECRET_KEY` | A Stripe key that can read Checkout Sessions. |
 | `STRIPE_PAYMENT_LINK_ID` | From the setup script. |
 | `STRIPE_PAYMENT_LINK_URL` | From the setup script. |
-| `LICENSE_SIGNING_KEY` | The text of `~/.config/herdr-plus/license-signing-key`. |
+| `LICENSE_SIGNING_KEY` | The text of `~/.config/shellac/license-signing-key`. |
 | `PORT` | Optional. 8080 when not set. |
 
 The website must send `/buy` and `/buy/thanks` to this server.

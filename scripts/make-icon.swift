@@ -1,22 +1,41 @@
 //
 // make-icon.swift
-// Herdr Plus
+// Shellac
 //
 // Created on 2026-12-10.
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
-// Draws the app icon at every size macOS needs, and the one size iOS needs, and writes the
-// asset catalog entries.
+// Makes the app icon at every size macOS needs, and the one size iOS needs, from the icon
+// art in design/icon.png, and writes the asset catalog entries.
 // Usage: swift scripts/make-icon.swift
 
 import AppKit
 
-let folder = URL(fileURLWithPath: "App/HerdrPlus/Assets.xcassets/AppIcon.appiconset")
+let folder = URL(fileURLWithPath: "App/Shellac/Assets.xcassets/AppIcon.appiconset")
+let source = URL(fileURLWithPath: "design/icon.png")
+guard let art = NSImage(contentsOf: source)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fatalError("cannot read \(source.path)")
+}
 
 /// Draws the icon on a square canvas of the given pixel size. All measures are fractions of
 /// a 1024 grid so every size is the same picture. iOS cuts the corners itself and wants no
-/// clear pixels, so with `fullBleed` the plate fills the whole square.
+/// clear pixels, so with `fullBleed` the art fills the whole square.
 func drawIcon(pixels: Int, fullBleed: Bool = false) -> Data {
+    if fullBleed {
+        // An iOS icon with an alpha channel is refused, so the art is drawn on a canvas without one.
+        let opaque = CGContext(
+            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        opaque.interpolationQuality = .high
+        opaque.draw(art, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        let data = NSMutableData()
+        let out = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(out, opaque.makeImage()!, nil)
+        CGImageDestinationFinalize(out)
+        return data as Data
+    }
+
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
@@ -24,23 +43,13 @@ func drawIcon(pixels: Int, fullBleed: Bool = false) -> Data {
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let ctx = NSGraphicsContext.current!.cgContext
+    ctx.interpolationQuality = .high
     let s = CGFloat(pixels) / 1024
     ctx.scaleBy(x: s, y: s)
-
-    if fullBleed {
-        let colors = [NSColor(srgbRed: 0.17, green: 0.19, blue: 0.27, alpha: 1).cgColor, NSColor(srgbRed: 0.06, green: 0.07, blue: 0.10, alpha: 1).cgColor]
-        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: [0, 1])!
-        ctx.drawLinearGradient(gradient, start: CGPoint(x: 512, y: 1024), end: CGPoint(x: 512, y: 0), options: [])
-        // The marks grow with the plate, about the middle of the canvas.
-        ctx.translateBy(x: 512, y: 512)
-        ctx.scaleBy(x: 1.2, y: 1.2)
-        ctx.translateBy(x: -512, y: -512)
-    }
 
     // The plate follows the macOS icon grid: 824 points wide, centered, with a soft shadow.
     let plate = CGRect(x: 100, y: 100, width: 824, height: 824)
     let shape = CGPath(roundedRect: plate, cornerWidth: 186, cornerHeight: 186, transform: nil)
-    if !fullBleed {
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: NSColor.black.withAlphaComponent(0.35).cgColor)
     ctx.addPath(shape)
@@ -51,47 +60,15 @@ func drawIcon(pixels: Int, fullBleed: Bool = false) -> Data {
     ctx.saveGState()
     ctx.addPath(shape)
     ctx.clip()
-    let colors = [NSColor(srgbRed: 0.17, green: 0.19, blue: 0.27, alpha: 1).cgColor, NSColor(srgbRed: 0.06, green: 0.07, blue: 0.10, alpha: 1).cgColor]
-    let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(gradient, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-    // A faint top edge gives the plate a lit look.
+    ctx.draw(art, in: plate)
+    // A faint light edge gives the plate the look of a coated panel.
     ctx.addPath(CGPath(roundedRect: plate.insetBy(dx: 3, dy: 3), cornerWidth: 183, cornerHeight: 183, transform: nil))
-    ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.10).cgColor)
+    ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.18).cgColor)
     ctx.setLineWidth(6)
     ctx.strokePath()
     ctx.restoreGState()
-    }
-
-    // The prompt arrow.
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-    ctx.setLineWidth(74)
-    ctx.setStrokeColor(NSColor.white.cgColor)
-    ctx.move(to: CGPoint(x: 262, y: 660))
-    ctx.addLine(to: CGPoint(x: 428, y: 512))
-    ctx.addLine(to: CGPoint(x: 262, y: 364))
-    ctx.strokePath()
-
-    // The plus, in the accent color, where the cursor would be.
-    ctx.setStrokeColor(NSColor(srgbRed: 0.33, green: 0.58, blue: 1.0, alpha: 1).cgColor)
-    ctx.move(to: CGPoint(x: 590, y: 512)); ctx.addLine(to: CGPoint(x: 770, y: 512))
-    ctx.move(to: CGPoint(x: 680, y: 602)); ctx.addLine(to: CGPoint(x: 680, y: 422))
-    ctx.strokePath()
 
     NSGraphicsContext.restoreGraphicsState()
-    if fullBleed {
-        // An iOS icon with an alpha channel is refused, so the picture is copied to one without.
-        let opaque = CGContext(
-            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-        )!
-        opaque.draw(rep.cgImage!, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
-        let data = NSMutableData()
-        let out = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
-        CGImageDestinationAddImage(out, opaque.makeImage()!, nil)
-        CGImageDestinationFinalize(out)
-        return data as Data
-    }
     return rep.representation(using: .png, properties: [:])!
 }
 
@@ -105,7 +82,7 @@ let contents: [String: Any] = ["images": images, "info": ["author": "xcode", "ve
 try JSONSerialization.data(withJSONObject: contents, options: [.prettyPrinted, .sortedKeys]).write(to: folder.appendingPathComponent("Contents.json"))
 print("wrote \(images.count) icons")
 
-let mobile = URL(fileURLWithPath: "App/HerdrPlusMobile/Assets.xcassets/AppIcon.appiconset")
+let mobile = URL(fileURLWithPath: "App/ShellacMobile/Assets.xcassets/AppIcon.appiconset")
 try FileManager.default.createDirectory(at: mobile, withIntermediateDirectories: true)
 try drawIcon(pixels: 1024, fullBleed: true).write(to: mobile.appendingPathComponent("icon_1024.png"))
 let mobileContents: [String: Any] = [
@@ -116,3 +93,7 @@ try JSONSerialization.data(withJSONObject: mobileContents, options: [.prettyPrin
 try JSONSerialization.data(withJSONObject: ["info": ["author": "xcode", "version": 1]], options: [.prettyPrinted, .sortedKeys])
     .write(to: mobile.deletingLastPathComponent().appendingPathComponent("Contents.json"))
 print("wrote the iOS icon")
+
+// The download page shows the Mac icon.
+try drawIcon(pixels: 512).write(to: URL(fileURLWithPath: "site/icon.png"))
+print("wrote the site icon")

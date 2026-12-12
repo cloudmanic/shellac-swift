@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # setup-stripe.sh
-# Herdr Plus
+# Shellac
 #
 # Created on 2026-12-11.
 # Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -10,16 +10,16 @@
 # values the license server needs. Run it once per Stripe account (test, then live).
 #
 # Usage: STRIPE_SECRET_KEY=sk_... server/setup-stripe.sh [price-in-cents] [site]
-# Defaults: 2900 (29.00 USD) and https://herdrplus.com
+# Defaults: 2900 (29.00 USD) and https://shellacapp.com
 
 set -e
 : "${STRIPE_SECRET_KEY:?set STRIPE_SECRET_KEY}"
 CENTS="${1:-2900}"
-SITE="${2:-https://herdrplus.com}"
+SITE="${2:-https://shellacapp.com}"
 API="https://api.stripe.com/v1"
 
 PRODUCT=$(curl -sS --fail-with-body -u "$STRIPE_SECRET_KEY:" "$API/products" \
-  -d name="Herdr Plus for Mac" -d description="One-time purchase. A license for one person." | jq -r .id)
+  -d name="Shellac for Mac" -d description="One-time purchase. A license for one person." | jq -r .id)
 PRICE=$(curl -sS --fail-with-body -u "$STRIPE_SECRET_KEY:" "$API/prices" \
   -d product="$PRODUCT" -d unit_amount="$CENTS" -d currency=usd | jq -r .id)
 # Stripe replaces {CHECKOUT_SESSION_ID} itself; the license server reads it to check the payment.

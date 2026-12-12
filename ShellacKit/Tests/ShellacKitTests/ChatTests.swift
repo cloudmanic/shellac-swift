@@ -1,0 +1,313 @@
+//
+// ChatTests.swift
+// Shellac
+//
+// Created on 2026-12-11.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import XCTest
+@testable import ShellacChat
+
+/// Tests for reading an agent's conversation file into chat entries.
+final class ChatTests: XCTestCase {
+    /// Lines in the shape Claude Code writes them.
+    private let lines = [
+        #"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"Fix the login bug"},"uuid":"u1","timestamp":"2026-12-11T10:00:00.123Z"}"#,
+        #"{"parentUuid":"u1","isSidechain":false,"message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"}]},"type":"assistant","uuid":"a0","timestamp":"2026-12-11T10:00:01.000Z"}"#,
+        #"{"parentUuid":"a0","isSidechain":false,"message":{"role":"assistant","content":[{"type":"text","text":"I will look at **login.swift**."}]},"type":"assistant","uuid":"a1","timestamp":"2026-12-11T10:00:02.000Z"}"#,
+        #"{"parentUuid":"a1","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"swift test\necho done","description":"Run the tests"}}]},"type":"assistant","uuid":"a2"}"#,
+        #"{"parentUuid":"a2","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/Users/me/app/Sources/login.swift","old_string":"a == b","new_string":"a != b"}}]},"type":"assistant","uuid":"a3"}"#,
+        #"{"parentUuid":"a3","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"2 tests passed"}]},"uuid":"u2"}"#,
+        #"{"parentUuid":"u2","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"t2","type":"tool_result","content":[{"type":"text","text":"File not found"}],"is_error":true}]},"uuid":"u3"}"#,
+        #"{"parentUuid":"u3","isSidechain":true,"type":"user","message":{"role":"user","content":"a helper agent's task"},"uuid":"s1"}"#,
+        #"{"parentUuid":"u3","isSidechain":false,"isMeta":true,"type":"user","message":{"role":"user","content":"a note the program wrote"},"uuid":"m1"}"#,
+        #"{"parentUuid":"u3","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"},"uuid":"u4"}"#,
+        #"{"parentUuid":"u4","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"Thanks<system-reminder>hidden</system-reminder>"},{"type":"image","source":{}}]},"uuid":"u5"}"#,
+        #"{"type":"api-request","sessionId":"x","params":{"big":"record"}}"#,
+        "this line is not JSON",
+    ]
+
+    /// The conversation comes out in order, with the records a person never sees left out.
+    func testClaudeTranscriptEntries() {
+        var reader = ClaudeTranscript()
+        reader.ingest(text: lines.joined(separator: "\n"))
+        let kinds = reader.items.map(\.kind)
+        XCTAssertEqual(kinds.count, 7)
+        XCTAssertEqual(kinds[0], .user("Fix the login bug"))
+        XCTAssertEqual(kinds[1], .assistant("I will look at **login.swift**."))
+        guard case .tool(let bash) = kinds[2], case .tool(let edit) = kinds[3] else { return XCTFail("tools missing") }
+        XCTAssertEqual(bash.name, "Bash")
+        XCTAssertEqual(bash.summary, "Run the tests")
+        XCTAssertEqual(bash.detail, "swift test\necho done")
+        XCTAssertEqual(bash.result, "2 tests passed")
+        XCTAssertFalse(bash.failed)
+        XCTAssertEqual(edit.summary, "Sources/login.swift")
+        XCTAssertEqual(edit.removed, "a == b")
+        XCTAssertEqual(edit.added, "a != b")
+        XCTAssertEqual(edit.result, "File not found")
+        XCTAssertTrue(edit.failed)
+        XCTAssertEqual(kinds[4], .command("/clear"))
+        XCTAssertEqual(kinds[5], .user("[Image]"))
+        XCTAssertEqual(kinds[6], .user("Thanks"))
+        XCTAssertNotNil(reader.items[0].time)
+    }
+
+    /// A picture the person sent comes out as a picture, with its bytes, before the words
+    /// sent with it. The mark the program leaves in the words is taken out.
+    func testClaudeTranscriptImage() {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+        let line = #"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Image #1] What is this?"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"\#(bytes.base64EncodedString())"}}]},"uuid":"i1"}"#
+        var reader = ClaudeTranscript()
+        reader.ingest(text: line)
+        XCTAssertEqual(reader.items.count, 2)
+        XCTAssertEqual(reader.items[1].kind, .user("What is this?"))
+        guard case .image(let image) = reader.items[0].kind else { return XCTFail("image missing") }
+        XCTAssertEqual(image.data, bytes)
+        XCTAssertEqual(image.mediaType, "image/png")
+    }
+
+    /// Reading the same lines twice, or in two parts, gives the same entries once.
+    func testClaudeTranscriptInParts() {
+        var whole = ClaudeTranscript()
+        whole.ingest(text: lines.joined(separator: "\n"))
+        var parts = ClaudeTranscript()
+        parts.ingest(text: lines[0..<5].joined(separator: "\n"))
+        guard case .tool(let pending) = parts.items[2].kind else { return XCTFail("tool missing") }
+        XCTAssertFalse(pending.finished)
+        parts.ingest(text: lines[3...].joined(separator: "\n"))
+        XCTAssertEqual(parts.items, whole.items)
+    }
+
+    /// Long tool output is cut, and unknown tools still show something useful.
+    func testToolSummaries() {
+        let long = String(repeating: "x", count: ClaudeTranscript.textLimit + 50)
+        XCTAssertTrue(ClaudeTranscript.cut(long).hasSuffix("(50 more characters)"))
+        let unknown = ClaudeTranscript.toolCall(id: "1", name: "mcp__github__create_issue", input: ["title": "Bug"])
+        XCTAssertEqual(unknown.name, "github · create_issue")
+        XCTAssertEqual(unknown.summary, "Bug")
+        let grep = ClaudeTranscript.toolCall(id: "2", name: "Grep", input: ["pattern": "TODO", "path": "/a/b/c/d"])
+        XCTAssertEqual(grep.summary, "TODO  in c/d")
+    }
+
+    /// The header the read prints is understood, and anything else is refused.
+    func testParseChunk() {
+        XCTAssertEqual(ChatFeed.parse("HPCHAT abc 120 more\nline1\nline2\n"), ChatChunk(session: "abc", size: 120, full: false, body: "line1\nline2\n"))
+        XCTAssertEqual(ChatFeed.parse("HPCHAT - 0 full\n"), ChatChunk(session: nil, size: 0, full: true, body: ""))
+        XCTAssertNil(ChatFeed.parse("sh: no such file"))
+        XCTAssertNil(ChatFeed.parse(""))
+    }
+
+    /// The read runs in a real shell against a made-up home folder: first the end of the
+    /// file, then only what was added, then the whole end again when the conversation changes.
+    func testReadScriptAgainstFiles() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("shellac-chat-\(UUID().uuidString)")
+        let sessions = home.appendingPathComponent(".claude/sessions"), project = home.appendingPathComponent(".claude/projects/-tmp-app")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        /// Runs the read the way the machine would and returns what it printed.
+        func read(conversation: String?, offset: Int) throws -> ChatChunk? {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", ChatFeed.script(pid: 4242, conversation: conversation, offset: offset)]
+            process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+            process.standardOutput = pipe
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return ChatFeed.parse(String(decoding: data, as: UTF8.self))
+        }
+
+        XCTAssertEqual(try read(conversation: nil, offset: 0), ChatChunk(session: nil, size: 0, full: true, body: ""))
+
+        try #"{"pid":4242,"sessionId":"conv-1","cwd":"/tmp/app"}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try read(conversation: nil, offset: 0), ChatChunk(session: "conv-1", size: 0, full: true, body: ""))
+
+        let file = project.appendingPathComponent("conv-1.jsonl")
+        let first = lines[0] + "\n" + lines[11] + "\n"
+        try first.write(to: file, atomically: true, encoding: .utf8)
+        let one = try XCTUnwrap(try read(conversation: nil, offset: 0))
+        XCTAssertEqual(one, ChatChunk(session: "conv-1", size: first.utf8.count, full: true, body: lines[0] + "\n"))
+
+        let handle = try FileHandle(forWritingTo: file)
+        handle.seekToEndOfFile()
+        handle.write((lines[2] + "\n").data(using: .utf8)!)
+        try handle.close()
+        let two = try XCTUnwrap(try read(conversation: "conv-1", offset: one.size))
+        XCTAssertEqual(two, ChatChunk(session: "conv-1", size: first.utf8.count + lines[2].utf8.count + 1, full: false, body: lines[2] + "\n"))
+        let none = try XCTUnwrap(try read(conversation: "conv-1", offset: two.size))
+        XCTAssertEqual(none, ChatChunk(session: "conv-1", size: two.size, full: false, body: ""))
+
+        try #"{"pid":4242,"sessionId":"conv-2"}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        try (lines[9] + "\n").write(to: project.appendingPathComponent("conv-2.jsonl"), atomically: true, encoding: .utf8)
+        let three = try XCTUnwrap(try read(conversation: "conv-1", offset: two.size))
+        XCTAssertEqual(three, ChatChunk(session: "conv-2", size: lines[9].utf8.count + 1, full: true, body: lines[9] + "\n"))
+
+        // After the person starts a new conversation, the record still names the old one.
+        try #"{"pid":4242,"sessionId":"conv-2","formerNames":[{"name":"Old","sessionId":"conv-1"}]}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try read(conversation: nil, offset: 0)?.session, "conv-2")
+    }
+
+    /// A picture a tool returned is kept as a picture, not as a word in its place.
+    func testToolResultPictures() {
+        let rows = [
+            #"{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Read","input":{"file_path":"/tmp/shot.png"}}]}}"#,
+            #"{"type":"user","uuid":"u1","message":{"role":"user","content":[{"tool_use_id":"t9","type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}}]}]}}"#,
+        ]
+        var transcript = ClaudeTranscript()
+        transcript.ingest(text: rows.joined(separator: "\n"))
+        guard case .tool(let call)? = transcript.items.first?.kind else { return XCTFail("no tool entry") }
+        XCTAssertEqual(call.images.count, 1)
+        XCTAssertEqual(call.images.first?.data, Data("hello".utf8))
+        XCTAssertEqual(call.result, "")
+        XCTAssertEqual(ClaudeTranscript.resultText(.array([.object(["type": .string("image")])])), "[Image]")
+    }
+
+    /// Command and skill files become commands, with the name from the file's place and the
+    /// description from the top of the file.
+    func testCommandFilesAreRead() {
+        let output = [
+            "HPCMD\tuser\t/Users/me/.claude/commands/ship.md",
+            "---", "description: \"Ship the branch\"", "argument-hint: [branch]", "---", "Do it.",
+            "HPCMD\tuser\t/Users/me/.claude/skills/short/SKILL.md",
+            "---", "name: tldr", "description: >", "  A short", "  summary.", "---",
+            "HPCMD\tplugin\t/Users/me/.claude/plugins/cache/market/stripe/1.2.0/skills/test-cards/SKILL.md",
+            "---", "name: test-cards", "description: Card numbers for tests", "---",
+            "HPCMD\tproject\t/work/app/.claude/commands/deploy.md",
+            "# Deploy the app", "",
+            "HPCMD\tuser\t/Users/me/.claude/skills/hidden/SKILL.md",
+            "---", "name: hidden", "user-invocable: false", "---",
+        ].joined(separator: "\n")
+        let found = ClaudeCommands.parse(output)
+        XCTAssertEqual(found.map(\.name), ["ship", "tldr", "stripe:test-cards", "deploy"])
+        XCTAssertEqual(found[0].description, "Ship the branch")
+        XCTAssertEqual(found[0].argumentHint, "[branch]")
+        XCTAssertEqual(found[1].description, "A short summary.")
+        XCTAssertEqual(found[2].source, .plugin)
+        XCTAssertEqual(found[3].description, "Deploy the app")
+    }
+
+    /// What the person typed picks the commands: names that start with it are first.
+    func testCommandMatching() {
+        let all = ClaudeCommands.merged(found: [SlashCommand("stripe:test-cards", "", source: .plugin), SlashCommand("clear", "A file with the name of a built-in command", source: .user)])
+        XCTAssertEqual(all.filter { $0.name == "clear" }.map(\.source), [.builtIn])
+        XCTAssertEqual(ClaudeCommands.matches("", in: all).count, all.count)
+        XCTAssertEqual(ClaudeCommands.matches("cl", in: all).first?.name, "clear")
+        XCTAssertEqual(ClaudeCommands.matches("MOD", in: all).first?.name, "model")
+        XCTAssertEqual(ClaudeCommands.matches("test", in: all).first?.name, "stripe:test-cards")
+        XCTAssertTrue(ClaudeCommands.matches("zzzz", in: all).isEmpty)
+    }
+
+    /// A skill name in the middle of a message is found at the caret and can be completed.
+    func testSkillTokenInMessage() {
+        let token = ClaudeCommands.skillToken(in: "give me the /tl", caret: 15)
+        XCTAssertEqual(token, SkillToken(typed: "tl", head: "give me the ", tail: ""))
+        XCTAssertEqual(token?.filled(with: "tldr").text, "give me the /tldr ")
+        XCTAssertEqual(token?.filled(with: "tldr").caret, 18)
+        // The caret is in the middle of the message: the rest of it is kept.
+        let middle = ClaudeCommands.skillToken(in: "use /ha now", caret: 7)
+        XCTAssertEqual(middle?.filled(with: "harbor").text, "use /harbor now")
+        XCTAssertEqual(middle?.filled(with: "harbor").caret, 12)
+        XCTAssertEqual(ClaudeCommands.skillToken(in: "use /", caret: 5)?.typed, "")
+        XCTAssertEqual(ClaudeCommands.skillToken(in: "line one\n/tl", caret: 12)?.typed, "tl")
+        // Not a skill: a command at the start, a path, a slash inside a word, a caret inside the name.
+        XCTAssertNil(ClaudeCommands.skillToken(in: "/clear", caret: 6))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "open /usr/bin", caret: 13))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "and/or", caret: 6))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "use /harbor", caret: 7))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "use /tldr ", caret: 10))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "short", caret: 99))
+    }
+
+    /// The search for command files runs in a real shell against a made-up home folder.
+    func testCommandScriptAgainstFiles() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("shellac-cmd-\(UUID().uuidString)")
+        let work = home.appendingPathComponent("work/app/src")
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        /// Writes a file and the folders above it.
+        func write(_ path: String, _ text: String) throws {
+            let url = home.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try write(".claude/commands/ship.md", "---\ndescription: Ship it\n---\n")
+        try write(".claude/skills/tldr/SKILL.md", "---\nname: tldr\ndescription: Short\n---\n")
+        try write(".claude/skills/tldr/notes.md", "Not a command.")
+        try write("work/app/.claude/commands/it's.md", "Deploy")
+        try write("work/app/.claude/commands/deploy.md", "Deploy")
+        let plugin = home.appendingPathComponent(".claude/plugins/cache/market/tools/1.0.0").path
+        try write(".claude/plugins/cache/market/tools/1.0.0/commands/lint.md", "Lint")
+        try write(".claude/plugins/cache/market/unused/1.0.0/commands/old.md", "Old")
+        try write(".claude/plugins/installed_plugins.json", "{\n \"plugins\": {\n  \"tools@market\": [ {\n   \"installPath\": \"\(plugin)\",\n   \"version\": \"1.0.0\" } ] } }\n")
+
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", ClaudeCommands.script(cwd: work.path)]
+        process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let names = ClaudeCommands.parse(String(decoding: data, as: UTF8.self)).map(\.name).sorted()
+        XCTAssertEqual(names, ["deploy", "it's", "ship", "tldr", "tools:lint"])
+    }
+
+    /// A Markdown table is read into a header, alignments and full rows; a line with a pipe
+    /// and no divider row under it is not a table.
+    func testMarkdownTable() {
+        let lines = [
+            "| # | Name | Note |",
+            "|---|:---:|---:|",
+            "| 1 | **Huntaway** | My top pick |",
+            "| 2 | `a | b` | x \\| y |",
+            "| 3 | short |",
+            "",
+            "After the table.",
+        ]
+        let found = MarkdownTable.read(lines, at: 0)
+        XCTAssertEqual(found?.count, 5)
+        XCTAssertEqual(found?.table.header, ["#", "Name", "Note"])
+        XCTAssertEqual(found?.table.alignments, [.leading, .center, .trailing])
+        XCTAssertEqual(found?.table.rows, [["1", "**Huntaway**", "My top pick"], ["2", "`a | b`", "x | y"], ["3", "short", ""]])
+        XCTAssertNil(MarkdownTable.read(["a | b", "c | d"], at: 0))
+        XCTAssertNil(MarkdownTable.read(["| a | b |", "|---|"], at: 0))
+        XCTAssertNil(MarkdownTable.read(["| a | b |"], at: 0))
+        XCTAssertNil(MarkdownTable.divider("--- some text"))
+        XCTAssertEqual(MarkdownTable.read(["a | b", "--- | ---", "1 | 2"], at: 0)?.table.rows, [["1", "2"]])
+    }
+
+    /// The model, effort, branch and context come from the answers, and a command's output
+    /// changes the model and effort before the next answer.
+    func testAgentStatus() {
+        var reader = ClaudeTranscript()
+        reader.ingest(text: #"""
+        {"type":"assistant","uuid":"a1","gitBranch":"main","effort":"medium","message":{"model":"claude-fable-5-2","usage":{"input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":279000},"content":[{"type":"text","text":"Hi"}]}}
+        """#)
+        XCTAssertEqual(reader.status.modelName, "Fable 5.2")
+        XCTAssertEqual(reader.status.effort, "medium")
+        XCTAssertEqual(reader.status.branch, "main")
+        XCTAssertEqual(reader.status.contextTokens, 280_002)
+        XCTAssertEqual(reader.status.contextPercent, 28)
+        reader.ingest(text: #"""
+        {"type":"user","uuid":"u1","gitBranch":"fix-login","message":{"content":"<local-command-stdout>Set model to `Opus 5.5 (default)` and saved as your default for new sessions</local-command-stdout>"}}
+        {"type":"user","uuid":"u2","message":{"content":[{"type":"text","text":"<local-command-stdout>Set effort level to high (this session only): More</local-command-stdout>"}]}}
+        """#)
+        XCTAssertEqual(reader.status.modelName, "Opus 5.5")
+        XCTAssertEqual(reader.status.effort, "high")
+        XCTAssertEqual(reader.status.branch, "fix-login")
+        reader.ingest(text: #"""
+        {"type":"assistant","uuid":"a2","effort":"high","message":{"model":"claude-opus-5-5-20261101","usage":{"input_tokens":50000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"content":[{"type":"text","text":"Ok"}]}}
+        """#)
+        XCTAssertEqual(reader.status.modelName, "Opus 5.5")
+        XCTAssertEqual(reader.status.contextPercent, 5)
+        var old = AgentStatus()
+        old.model = "claude-sonnet-4-5-20250929"
+        old.contextTokens = 50_000
+        XCTAssertEqual(old.contextPercent, 25)
+        XCTAssertEqual(AgentStatus.name(forModel: "claude-haiku-5-5"), "Haiku 5.5")
+    }
+}

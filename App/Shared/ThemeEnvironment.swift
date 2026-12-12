@@ -1,12 +1,12 @@
 //
 // ThemeEnvironment.swift
-// Herdr Plus
+// Shellac
 //
 // Created on 2026-12-11.
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import HerdrKit
+import ShellacKit
 import SwiftUI
 
 extension SwiftUI.Color {

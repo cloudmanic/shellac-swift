@@ -1,13 +1,13 @@
 //
 // MachineCloudStore.swift
-// Herdr Plus
+// Shellac
 //
 // Created on 2026-12-11.
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
 import Foundation
-import HerdrKit
+import ShellacKit
 
 /// Where the machine list that the person's devices share is kept: their iCloud account.
 /// A machine added on one device then shows on the others.
@@ -29,9 +29,9 @@ final class MachineCloudStore {
         var file: URL?
         #if DEBUG
         // A plain file stands in for iCloud, so two test runs can share a list.
-        if let path = environment["HERDR_PLUS_CLOUD_FILE"], !path.isEmpty { file = URL(fileURLWithPath: path) }
+        if let path = environment["SHELLAC_CLOUD_FILE"], !path.isEmpty { file = URL(fileURLWithPath: path) }
         #endif
-        if file == nil, let home = environment["HERDR_PLUS_HOME"], !home.isEmpty { return nil }
+        if file == nil, let home = environment["SHELLAC_HOME"], !home.isEmpty { return nil }
         self.file = file
         if file != nil {
             lastSeen = modified

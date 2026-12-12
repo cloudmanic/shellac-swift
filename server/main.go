@@ -1,6 +1,6 @@
 //
 // main.go
-// Herdr Plus
+// Shellac
 //
 // Created on 2026-12-10.
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -85,14 +85,14 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
-// makeLicense builds a key in the form the app checks: HP1.<payload>.<signature>.
+// makeLicense builds a key in the form the app checks: SH1.<payload>.<signature>.
 func makeLicense(key ed25519.PrivateKey, email string, issued int64) (string, error) {
-	body, err := json.Marshal(licensePayload{Email: email, Issued: issued, Product: "herdr-plus"})
+	body, err := json.Marshal(licensePayload{Email: email, Issued: issued, Product: "shellac"})
 	if err != nil {
 		return "", err
 	}
 	enc := base64.RawURLEncoding
-	return "HP1." + enc.EncodeToString(body) + "." + enc.EncodeToString(ed25519.Sign(key, body)), nil
+	return "SH1." + enc.EncodeToString(body) + "." + enc.EncodeToString(ed25519.Sign(key, body)), nil
 }
 
 // fetchSession asks Stripe for a Checkout Session. The buyer only brings the id; whether
@@ -130,7 +130,7 @@ func licenseForSession(cfg Config, s session) (string, string, error) {
 
 var thanksPage = template.Must(template.New("thanks").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} — Herdr Plus</title>
+<title>{{.Title}} — Shellac</title>
 <style>
 body{margin:0;font:17px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;background:#fff;color:#1d1d1f}
 @media (prefers-color-scheme:dark){body{background:#111214;color:#f5f5f7}textarea{background:#1b1c1f;color:#f5f5f7;border-color:#2a2b2f}}
@@ -142,7 +142,7 @@ ol{padding-left:20px}
 {{if .Key}}
 <p>This license is for {{.Email}}. Keep this page or copy the key somewhere safe.</p>
 <textarea readonly onclick="this.select()">{{.Key}}</textarea>
-<ol><li>Open Herdr Plus.</li><li>Choose Herdr Plus → Settings → License.</li><li>Paste the key and click Activate.</li></ol>
+<ol><li>Open Shellac.</li><li>Choose Shellac → Settings → License.</li><li>Paste the key and click Activate.</li></ol>
 {{else}}
 <p>{{.Message}}</p>
 {{end}}

@@ -1,6 +1,6 @@
 //
 // main_test.go
-// Herdr Plus
+// Shellac
 //
 // Created on 2026-12-10.
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -59,7 +59,7 @@ func paid(id, link, email string) session {
 func verify(t *testing.T, public ed25519.PublicKey, key string) string {
 	t.Helper()
 	parts := strings.Split(key, ".")
-	if len(parts) != 3 || parts[0] != "HP1" {
+	if len(parts) != 3 || parts[0] != "SH1" {
 		t.Fatalf("bad key shape: %q", key)
 	}
 	body, err1 := base64.RawURLEncoding.DecodeString(parts[1])
@@ -68,7 +68,7 @@ func verify(t *testing.T, public ed25519.PublicKey, key string) string {
 		t.Fatal("signature does not verify")
 	}
 	var payload licensePayload
-	if err := json.Unmarshal(body, &payload); err != nil || payload.Product != "herdr-plus" {
+	if err := json.Unmarshal(body, &payload); err != nil || payload.Product != "shellac" {
 		t.Fatalf("bad payload: %s", body)
 	}
 	return payload.Email
@@ -92,7 +92,7 @@ func TestPaidSessionGivesLicense(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d: %s", status, page)
 	}
-	key := regexp.MustCompile(`HP1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`).FindString(page)
+	key := regexp.MustCompile(`SH1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`).FindString(page)
 	if email := verify(t, public, key); email != "buyer@example.com" {
 		t.Fatalf("email %q", email)
 	}
@@ -124,7 +124,7 @@ func TestNoLicenseWithoutOurPayment(t *testing.T) {
 		if status != want {
 			t.Errorf("%s: status %d, want %d", path, status, want)
 		}
-		if strings.Contains(page, "HP1.") {
+		if strings.Contains(page, "SH1.") {
 			t.Errorf("%s: a key leaked", path)
 		}
 	}

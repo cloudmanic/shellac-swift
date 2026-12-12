@@ -1,4 +1,4 @@
-name: HerdrPlus
+name: Shellac
 options:
   bundleIdPrefix: com.cloudmanic
   deploymentTarget:
@@ -6,8 +6,8 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 packages:
-  HerdrKit:
-    path: HerdrKit
+  ShellacKit:
+    path: ShellacKit
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm
     from: "1.2.0"
@@ -15,51 +15,51 @@ packages:
     url: https://github.com/sparkle-project/Sparkle
     from: "2.6.0"
 targets:
-  HerdrPlus:
+  Shellac:
     type: application
     platform: macOS
     sources:
-      - App/HerdrPlus
+      - App/Shellac
       - App/Shared
     dependencies:
-      - package: HerdrKit
-        product: HerdrKit
-      - package: HerdrKit
-        product: HerdrSSH
+      - package: ShellacKit
+        product: ShellacKit
+      - package: ShellacKit
+        product: ShellacSSH
       - package: SwiftTerm
         product: SwiftTerm
       - package: Sparkle
         product: Sparkle
     info:
-      path: App/HerdrPlus/Info.plist
+      path: App/Shellac/Info.plist
       properties:
-        CFBundleDisplayName: Herdr Plus
+        CFBundleDisplayName: Shellac
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved."
         LSMinimumSystemVersion: "14.0"
-        SUFeedURL: https://herdrplus.com/appcast.xml
+        SUFeedURL: https://shellacapp.com/appcast.xml
         SUPublicEDKey: "xkBcGmj2a1ohaSIaH/MazV2GFW67UQ7n3iRDGuD+swI="
         SUEnableAutomaticChecks: true
     # The key and the machine list are shared with the iPhone and iPad app through the
     # person's iCloud account. Apple allows that only with the profile in signing/.
     entitlements:
-      path: App/HerdrPlus/HerdrPlus.entitlements
+      path: App/Shellac/Shellac.entitlements
       properties:
-        com.apple.application-identifier: AA76KHYRNV.com.cloudmanic.herdrplus
+        com.apple.application-identifier: AA76KHYRNV.com.cloudmanic.shellac
         com.apple.developer.team-identifier: AA76KHYRNV
         keychain-access-groups:
-          - AA76KHYRNV.com.cloudmanic.herdrplus.shared
-        com.apple.developer.ubiquity-kvstore-identifier: AA76KHYRNV.com.cloudmanic.herdrplus
+          - AA76KHYRNV.com.cloudmanic.shellac.shared
+        com.apple.developer.ubiquity-kvstore-identifier: AA76KHYRNV.com.cloudmanic.shellac
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.herdrplus
-        PROVISIONING_PROFILE_SPECIFIER: Herdr Plus Mac Direct
+        PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.shellac
+        PROVISIONING_PROFILE_SPECIFIER: Shellac Mac Direct
         # A debugging entitlement is not in the profile, and macOS refuses to start an app
         # that asks for more than its profile allows.
         CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
-        PRODUCT_NAME: Herdr Plus
+        PRODUCT_NAME: Shellac
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -73,25 +73,25 @@ targets:
         Release:
           # Apple's notary service needs a signing time stamp and no debugging entitlement.
           OTHER_CODE_SIGN_FLAGS: --timestamp
-  # The iPhone and iPad app. It shares HerdrKit and the views in App/Shared with the Mac app,
+  # The iPhone and iPad app. It shares ShellacKit and the views in App/Shared with the Mac app,
   # and signs in to machines with its own SSH code, because iOS cannot run the ssh program.
-  HerdrPlusMobile:
+  ShellacMobile:
     type: application
     platform: iOS
     sources:
-      - App/HerdrPlusMobile
+      - App/ShellacMobile
       - App/Shared
     dependencies:
-      - package: HerdrKit
-        product: HerdrKit
-      - package: HerdrKit
-        product: HerdrSSH
+      - package: ShellacKit
+        product: ShellacKit
+      - package: ShellacKit
+        product: ShellacSSH
       - package: SwiftTerm
         product: SwiftTerm
     info:
-      path: App/HerdrPlusMobile/Info.plist
+      path: App/ShellacMobile/Info.plist
       properties:
-        CFBundleDisplayName: Herdr Plus
+        CFBundleDisplayName: Shellac
         CFBundleShortVersionString: $(MARKETING_VERSION)
         # The upload script gives each build its own number.
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -108,21 +108,21 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSPhotoLibraryUsageDescription: Herdr Plus sends the pictures you pick to your agent.
-        NSLocalNetworkUsageDescription: Herdr Plus connects to the machines you add, which can be on your local network.
+        NSPhotoLibraryUsageDescription: Shellac sends the pictures you pick to your agent.
+        NSLocalNetworkUsageDescription: Shellac connects to the machines you add, which can be on your local network.
         ITSAppUsesNonExemptEncryption: false
     # The same keychain group and iCloud store as the Mac app, so both hold the same key
     # and the same machine list.
     entitlements:
-      path: App/HerdrPlusMobile/HerdrPlusMobile.entitlements
+      path: App/ShellacMobile/ShellacMobile.entitlements
       properties:
         keychain-access-groups:
-          - $(AppIdentifierPrefix)com.cloudmanic.herdrplus.shared
-        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.cloudmanic.herdrplus
+          - $(AppIdentifierPrefix)com.cloudmanic.shellac.shared
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.cloudmanic.shellac
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.herdrplus.ios
-        PRODUCT_NAME: Herdr Plus
+        PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.shellac.ios
+        PRODUCT_NAME: Shellac
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

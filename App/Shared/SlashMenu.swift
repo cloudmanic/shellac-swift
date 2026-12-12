@@ -1,12 +1,12 @@
 //
 //  SlashMenu.swift
-//  Herdr Plus
+//  Shellac
 //
 //  Created on 2026-12-11.
 //  Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import HerdrKit
+import ShellacKit
 import SwiftUI
 
 /// What the person is typing in a chat box, and the slash commands that fit it. It is an

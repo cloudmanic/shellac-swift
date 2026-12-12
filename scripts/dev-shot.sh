@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # dev-shot.sh
-# Herdr Plus
+# Shellac
 #
 # Created on 2026-12-10.
 # Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.

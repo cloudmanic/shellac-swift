@@ -1,4 +1,4 @@
-# Herdr Plus
+# Shellac
 
 A native Mac app for [Herdr Core](https://github.com/herdrdev/herdr-core). It groups your
 terminals into projects, spaces, tabs and split panes. The terminals run in Herdr Core, so
@@ -8,7 +8,7 @@ they keep running when the app is closed.
 
 ```sh
 scripts/build.sh Release
-open "build/Build/Products/Release/Herdr Plus.app"
+open "build/Build/Products/Release/Shellac.app"
 ```
 
 The build is signed with the Developer ID certificate and the profile in `signing/`, because
@@ -19,12 +19,19 @@ without the certificate; that app keeps its key in a file and does not share its
 
 ```sh
 xcodegen generate
-xcodebuild -project HerdrPlus.xcodeproj -scheme HerdrPlusMobile -derivedDataPath build-ios \
+xcodebuild -project Shellac.xcodeproj -scheme ShellacMobile -derivedDataPath build-ios \
   -skipPackagePluginValidation -destination "platform=iOS Simulator,name=iPhone 17 Pro" build
 ```
 
 To send a build to TestFlight, run `scripts/testflight.sh` with `ASC_KEY` (path to the App
 Store Connect `.p8`), `ASC_KEY_ID` and `ASC_ISSUER` set.
+
+## Name and icon
+
+Shellac is the glossy last coat on wood, and the word "shell" is in it: the app is the finish
+coat for your shells. `design/BRAND.md` holds the icon idea, the colors and the words of the
+theme. `design/icon.png` is the icon art; `swift scripts/make-icon.swift` makes every icon
+size from it.
 
 ## Keys and machines
 
@@ -39,17 +46,17 @@ account's password, uses it for that one sign-in, and does not keep it.
 The machine list is shared through iCloud too: a machine added, changed or removed on one
 device is the same on the others.
 
-For a test run of a debug build, `HERDR_PLUS_CLOUD_FILE` names a file that stands in for
-iCloud, and `HERDR_PLUS_KEY_FILE` names a file that holds the key. A run with
-`HERDR_PLUS_HOME` set uses neither iCloud nor the keychain.
+For a test run of a debug build, `SHELLAC_CLOUD_FILE` names a file that stands in for
+iCloud, and `SHELLAC_KEY_FILE` names a file that holds the key. A run with
+`SHELLAC_HOME` set uses neither iCloud nor the keychain.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `HerdrKit/` | Swift package: Core protocol, connection, SSH, layout, worktrees, chat reader, themes, config. No UI. |
-| `App/HerdrPlus/` | The Mac app (SwiftUI + SwiftTerm). |
-| `App/HerdrPlusMobile/` | The iPhone and iPad app. |
+| `ShellacKit/` | Swift package: Core protocol, connection, SSH, layout, worktrees, chat reader, themes, config. No UI. |
+| `App/Shellac/` | The Mac app (SwiftUI + SwiftTerm). |
+| `App/ShellacMobile/` | The iPhone and iPad app. |
 | `App/Shared/` | Views both apps use: chat messages, the slash command list, theme helpers. |
 | `scripts/` | Build, release, icon, license and test-driver scripts. |
 | `site/` | The download page. |
@@ -58,18 +65,18 @@ iCloud, and `HERDR_PLUS_KEY_FILE` names a file that holds the key. A run with
 
 ## Where things are kept
 
-- `~/.herdr-plus/config/` — settings and the machine list. Safe to put in Git.
-- `~/.herdr-plus/cache/` — window state. Not for Git.
-- `~/.herdr-plus/worktrees/<repo>/<branch>` — worktrees, on the machine that owns the repo.
-- The layout of each machine is a document named `herdr-plus` in that machine's Herdr Core.
+- `~/.shellac/config/` — settings and the machine list. Safe to put in Git.
+- `~/.shellac/cache/` — window state. Not for Git.
+- `~/.shellac/worktrees/<repo>/<branch>` — worktrees, on the machine that owns the repo.
+- The layout of each machine is a document named `shellac` in that machine's Herdr Core.
 
 ## Tests
 
 ```sh
-cd HerdrKit && swift test
+cd ShellacKit && swift test
 ```
 
-The live tests start their own Core sessions (`hptest`, `hptest-ssh`) and never touch the
+The live tests start their own Core sessions (`shellac-test`, `shellac-test-ssh`) and never touch the
 default one. The SSH test is skipped when `ssh localhost` does not work by key.
 
 ## Test driver
@@ -82,7 +89,7 @@ echo "space Demo|Web|/tmp" >> /some/empty/folder/cache/debug-commands
 scripts/dev-shot.sh /some/empty/folder /tmp/shot.png
 ```
 
-The commands are listed in `App/HerdrPlus/Support/DebugBridge.swift`. Release builds do not
+The commands are listed in `App/Shellac/Support/DebugBridge.swift`. Release builds do not
 contain the driver.
 
 ## Release
@@ -95,6 +102,6 @@ swift scripts/make-license.swift <email>   # makes a license key
 
 Notarizing needs `NOTARY_KEY` (path to the App Store Connect `.p8`), `NOTARY_KEY_ID` and
 `NOTARY_ISSUER`. Raise the version in `project.yml` first. To publish, upload the zip to
-`https://herdrplus.com/downloads/` and `dist/appcast.xml` to `https://herdrplus.com/appcast.xml`.
+`https://shellacapp.com/downloads/` and `dist/appcast.xml` to `https://shellacapp.com/appcast.xml`.
 
-The signing keys are in `~/.config/herdr-plus/` and are not in this repo.
+The signing keys are in `~/.config/shellac/` and are not in this repo.

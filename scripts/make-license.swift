@@ -1,6 +1,6 @@
 //
 // make-license.swift
-// Herdr Plus
+// Shellac
 //
 // Created on 2026-12-10.
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
@@ -10,12 +10,12 @@
 //   swift scripts/make-license.swift person@example.com   Print a license key for that person.
 //
 // The private signing key lives outside the repository, at
-// ~/.config/herdr-plus/license-signing-key (mode 600). Whoever holds it can mint licenses.
+// ~/.config/shellac/license-signing-key (mode 600). Whoever holds it can mint licenses.
 
 import CryptoKit
 import Foundation
 
-let keyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/herdr-plus/license-signing-key")
+let keyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/shellac/license-signing-key")
 
 /// Base64 without the characters that are awkward in a key people copy and paste.
 func base64url(_ data: Data) -> String {
@@ -51,7 +51,7 @@ if first == "--new-key" {
 }
 
 let key = try loadKey()
-let payload: [String: Any] = ["email": first, "issued": Int(Date().timeIntervalSince1970), "product": "herdr-plus"]
+let payload: [String: Any] = ["email": first, "issued": Int(Date().timeIntervalSince1970), "product": "shellac"]
 let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
 let signature = try key.signature(for: body)
-print("HP1.\(base64url(body)).\(base64url(signature))")
+print("SH1.\(base64url(body)).\(base64url(signature))")
