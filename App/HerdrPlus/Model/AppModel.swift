@@ -457,6 +457,13 @@ final class AppModel: ObservableObject {
         if state.seenTurns[key] != turn { state.seenTurns[key] = turn }
     }
 
+    /// Remembers that the person has seen every finished agent, as after a look at the list.
+    func markAllSeen() {
+        for item in inbox where item.state == .done && item.unseen {
+            if let turn = item.terminal.turn { state.seenTurns[seenKey(item.machineID, item.terminal.address)] = turn }
+        }
+    }
+
     /// True when an agent has finished a turn the person has not looked at yet.
     func isUnseen(machineID: String, terminal: CoreTerminal) -> Bool {
         guard let turn = terminal.turn, turn > 0 else { return false }
