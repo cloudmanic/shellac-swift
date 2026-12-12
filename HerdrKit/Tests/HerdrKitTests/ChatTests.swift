@@ -200,6 +200,27 @@ final class ChatTests: XCTestCase {
         XCTAssertTrue(ClaudeCommands.matches("zzzz", in: all).isEmpty)
     }
 
+    /// A skill name in the middle of a message is found at the caret and can be completed.
+    func testSkillTokenInMessage() {
+        let token = ClaudeCommands.skillToken(in: "give me the /tl", caret: 15)
+        XCTAssertEqual(token, SkillToken(typed: "tl", head: "give me the ", tail: ""))
+        XCTAssertEqual(token?.filled(with: "tldr").text, "give me the /tldr ")
+        XCTAssertEqual(token?.filled(with: "tldr").caret, 18)
+        // The caret is in the middle of the message: the rest of it is kept.
+        let middle = ClaudeCommands.skillToken(in: "use /ha now", caret: 7)
+        XCTAssertEqual(middle?.filled(with: "harbor").text, "use /harbor now")
+        XCTAssertEqual(middle?.filled(with: "harbor").caret, 12)
+        XCTAssertEqual(ClaudeCommands.skillToken(in: "use /", caret: 5)?.typed, "")
+        XCTAssertEqual(ClaudeCommands.skillToken(in: "line one\n/tl", caret: 12)?.typed, "tl")
+        // Not a skill: a command at the start, a path, a slash inside a word, a caret inside the name.
+        XCTAssertNil(ClaudeCommands.skillToken(in: "/clear", caret: 6))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "open /usr/bin", caret: 13))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "and/or", caret: 6))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "use /harbor", caret: 7))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "use /tldr ", caret: 10))
+        XCTAssertNil(ClaudeCommands.skillToken(in: "short", caret: 99))
+    }
+
     /// The search for command files runs in a real shell against a made-up home folder.
     func testCommandScriptAgainstFiles() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("hp-cmd-\(UUID().uuidString)")

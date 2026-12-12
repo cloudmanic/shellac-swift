@@ -106,15 +106,16 @@ struct ChatPaneView: View {
             model.openLink(url)
             return .handled
         })
-        .onAppear { follow(pid); takeKeyboard(); watchPaste() }
+        .onAppear { follow(pid); takeKeyboard(); watchPaste(); readCaret() }
         .task(id: terminal.currentDirectory) { await loadCommands() }
-        .onChange(of: input.draft) { _, text in if text == "/" { Task { await loadCommands() } } }
+        .onChange(of: input.draft) { _, text in if text.hasSuffix("/") { Task { await loadCommands() } } }
         .onChange(of: composing) { _, on in if on { model.paneFocused(machineID: ref.machineID, paneID: paneID) } }
         .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
         .onChange(of: pid) { old, new in
             follow(new)
             // The message box only shows once an agent is found, so it can come after the chat.
             if old == nil, new != nil { takeKeyboard() }
+            if old != nil, new == nil { agentEnded() }
         }
         .onChange(of: terminal.agentState) { _, state in feed.interval = state == .working ? 0.5 : 1.0 }
         .onChange(of: feed.items.count) { _, _ in settlePending() }
@@ -122,6 +123,28 @@ struct ChatPaneView: View {
             feed.stop()
             if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
             pasteMonitor = nil
+        }
+    }
+
+    /// Shows the terminal after the agent has quit, such as after `/exit`. The message box
+    /// would otherwise type into the shell. The agent is looked for again after a moment,
+    /// because the terminal's program can be unknown for an instant.
+    private func agentEnded() {
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let now = model.terminal(machineID: ref.machineID, paneID: paneID), model.claudeProcess(in: now) == nil else { return }
+            model.setChat(false, machineID: ref.machineID, paneID: paneID)
+        }
+    }
+
+    /// Lets the composer read the caret of the message box, so a skill name can be completed
+    /// in the middle of a message.
+    private func readCaret() {
+        input.caret = { [weak input] in
+            let boxes = NSApp.windows.compactMap { $0.firstResponder as? NSTextView }
+            guard let view = boxes.first(where: { $0.string == input?.draft }) else { return nil }
+            let range = view.selectedRange()
+            return range.length == 0 ? range.location : nil
         }
     }
 
@@ -494,17 +517,18 @@ struct ChatPaneView: View {
             input.draft = whole
             send()
         } else {
-            fill(row.fill)
+            fill(row.fill, caret: row.caret)
         }
     }
 
-    /// Puts text in the box with the caret after it. The text view keeps its old caret place
-    /// when the text is set from code, so the caret is moved once the view has the new text.
-    private func fill(_ text: String) {
+    /// Puts text in the box with the caret at `caret`, or after the text. The text view keeps
+    /// its old caret place when the text is set from code, so the caret is moved once the view
+    /// has the new text.
+    private func fill(_ text: String, caret: Int? = nil) {
         input.draft = text
         DispatchQueue.main.async {
             guard let view = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
-            view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+            view.setSelectedRange(NSRange(location: min(caret ?? .max, view.string.utf16.count), length: 0))
         }
     }
 
@@ -517,7 +541,7 @@ struct ChatPaneView: View {
         switch event.keyCode {
         case 126: input.move(-1)
         case 125: input.move(1)
-        case 48: if let row = input.current { fill(row.runs && !row.fill.contains(" ") ? row.fill + " " : row.fill) }
+        case 48: if let row = input.current { fill(row.runs && !row.fill.contains(" ") ? row.fill + " " : row.fill, caret: row.caret) }
         case 36, 76: if let row = input.current { accept(row) }
         case 53: input.dismiss()
         default: return false

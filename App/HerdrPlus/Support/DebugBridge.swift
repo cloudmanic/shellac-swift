@@ -371,6 +371,8 @@ final class DebugBridge {
         out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"
         if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
             let on = model.isChat(machineID: ref.machineID, paneID: pane)
+            let composer = model.chatComposer(machineID: ref.machineID, paneID: pane)
+            out += "composer draft=[\(composer.draft)] rows=\(composer.suggestions.prefix(6).map(\.title).joined(separator: ",")) fill=[\(composer.current?.fill ?? "")]\n"
             out += "chat=\(on)"
             if on, let feed = model.chatFeed(machineID: ref.machineID, paneID: pane) {
                 out += " phase=\(feed.phase) items=\(feed.items.count)\n"

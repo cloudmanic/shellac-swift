@@ -47,6 +47,25 @@ public struct SlashCommand: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A skill name that is being typed in the middle of a message, such as the `/tl` in
+/// "give me the /tl".
+public struct SkillToken: Equatable, Sendable {
+    /// What is typed after the slash so far.
+    public var typed: String
+    /// The message before the slash.
+    public var head: String
+    /// The message after the caret.
+    public var tail: String
+
+    /// The message with the typed part replaced by a skill's whole name, and where the caret
+    /// goes after it, in UTF-16 units. One space follows the name.
+    public func filled(with name: String) -> (text: String, caret: Int) {
+        let start = head + "/" + name
+        let gap = tail.first?.isWhitespace == true ? "" : " "
+        return (start + gap + tail, (start + " ").utf16.count)
+    }
+}
+
 /// The slash commands of Claude Code: the ones in the program, and the command and skill
 /// files found on the machine.
 public enum ClaudeCommands {
@@ -199,6 +218,23 @@ public enum ClaudeCommands {
     public static func merged(found: [SlashCommand]) -> [SlashCommand] {
         var seen = Set<String>()
         return (builtIn + found).filter { seen.insert($0.name).inserted }.sorted { $0.name < $1.name }
+    }
+
+    /// The skill name at the caret, when the caret is at the end of a word that starts with a
+    /// slash and is not the first word. `caret` is in UTF-16 units, as a text view gives it.
+    /// A message that starts with a slash is a command and is not looked at here. A word with
+    /// a second slash is a path.
+    public static func skillToken(in draft: String, caret: Int) -> SkillToken? {
+        let units = draft.utf16
+        guard !draft.hasPrefix("/"), caret >= 0, caret <= units.count,
+              let at = String.Index(units.index(units.startIndex, offsetBy: caret), within: draft) else { return nil }
+        let before = draft[..<at]
+        guard let gap = before.lastIndex(where: \.isWhitespace) else { return nil }
+        let start = before.index(after: gap)
+        guard start < at, before[start] == "/", at == draft.endIndex || draft[at].isWhitespace else { return nil }
+        let typed = String(before[before.index(after: start)...])
+        guard !typed.contains("/") else { return nil }
+        return SkillToken(typed: typed, head: String(draft[..<start]), tail: String(draft[at...]))
     }
 
     /// The commands that fit what the person typed after the slash. Names that start with it

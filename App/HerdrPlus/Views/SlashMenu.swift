@@ -24,6 +24,8 @@ final class ChatComposer: ObservableObject {
         /// True when picking the row sends it. False when the person still has to type
         /// something after it.
         let runs: Bool
+        /// Where the caret goes after the row is put in the box, in UTF-16 units. Nil for the end.
+        var caret: Int?
     }
 
     @Published var draft = "" {
@@ -47,6 +49,9 @@ final class ChatComposer: ObservableObject {
     /// these stay.
     private var sent: [String] = []
 
+    /// Reads where the caret is in the box, in UTF-16 units. The view that owns the box sets it.
+    var caret: (() -> Int?)?
+
     private var commands = ClaudeCommands.merged(found: [])
     /// The text for which the person closed the list with Escape.
     private var closedFor: String?
@@ -63,7 +68,8 @@ final class ChatComposer: ObservableObject {
     }
 
     /// Works out the list for the text in the box. While the name is typed the list holds
-    /// commands. After the name, it holds the command's values, when it has a fixed set.
+    /// commands. After the name, it holds the command's values, when it has a fixed set. In
+    /// the middle of a message, it holds the skills that fit the word at the caret.
     private func refresh() {
         var rows: [Suggestion] = []
         // A recalled command is shown as it was sent, with no list over it.
@@ -81,6 +87,12 @@ final class ChatComposer: ObservableObject {
                         Suggestion(id: $0, title: $0, hint: "", detail: "", fill: "/\(command.name) \($0)", runs: true)
                     }
                 }
+            }
+        } else if draft != closedFor, recalling == nil, let token = ClaudeCommands.skillToken(in: draft, caret: caret?() ?? draft.utf16.count) {
+            // The agent's own commands only work at the start of a message. Skills work anywhere.
+            rows = ClaudeCommands.matches(token.typed, in: commands.filter { $0.source != .builtIn }).map { command in
+                let filled = token.filled(with: command.name)
+                return Suggestion(id: command.name, title: "/" + command.name, hint: "", detail: command.description, fill: filled.text, runs: false, caret: filled.caret)
             }
         }
         if draft != closedFor { closedFor = nil }
