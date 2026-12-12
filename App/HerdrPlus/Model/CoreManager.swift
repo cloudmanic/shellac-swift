@@ -8,6 +8,7 @@
 
 import Foundation
 import HerdrKit
+import HerdrSSH
 
 /// Looks after Herdr Core on each machine: installs it where it is missing, knows the
 /// newest version, and updates a machine when the person asks.
@@ -30,8 +31,27 @@ final class CoreManager: ObservableObject {
     @Published private(set) var failures: [String: String] = [:]
     @Published private(set) var facts: [String: Facts] = [:]
 
+    /// How the app signs in to a machine with its own key, or nil for a machine it reaches
+    /// another way. Set by the app model.
+    var login: ((MachineConfig) -> SSHLogin?)?
+    var hostKeys: SSHHostKeyChecking = KnownHosts()
+
     private var checkedAt: Date?
     private var attempted: Set<String> = []
+
+    /// Runs a shell line on a machine beside Core, the same way the app connects to it.
+    /// Throws the line's last output when it fails.
+    private func run(_ line: String, on machine: MachineConfig, timeout: TimeInterval, failure: String) async throws {
+        guard let login = login?(machine) else {
+            _ = try await CoreInstaller.install(on: machine.sshHost.map { .ssh(host: $0) } ?? .local, line: line, timeout: timeout)
+            return
+        }
+        let result = await SSHCommand.run(line, login: login, hostKeys: hostKeys, timeout: timeout)
+        guard result.succeeded else {
+            let said = (result.output + "\n" + result.diagnostics).split(separator: "\n").last.map(String.init) ?? ""
+            throw CoreInstallError(said.isEmpty ? failure : said)
+        }
+    }
 
     /// Asks Herdr which version is the newest, at most once in six hours.
     func checkLatest() async {
@@ -56,7 +76,7 @@ final class CoreManager: ObservableObject {
         working[machine.id] = updating ? "Updating Herdr Core…" : "Installing Herdr Core…"
         failures[machine.id] = nil
         do {
-            _ = try await CoreInstaller.install(on: machine.sshHost.map { .ssh(host: $0) } ?? .local)
+            try await run(CoreInstaller.installLine, on: machine, timeout: 300, failure: "The installer stopped.")
             // An update restarts Core. A short wait lets it come up before the app asks again.
             if updating { try? await Task.sleep(for: .seconds(1)) }
             session?.forceReconnect()
@@ -97,7 +117,7 @@ final class CoreManager: ObservableObject {
         working[machine.id] = "Restarting Herdr Core…"
         failures[machine.id] = nil
         do {
-            try await CoreInstaller.restart(on: machine.sshHost.map { .ssh(host: $0) } ?? .local, session: machine.session)
+            try await run(CoreInstaller.restartLine(session: machine.session), on: machine, timeout: 60, failure: "Herdr Core did not restart.")
             try? await Task.sleep(for: .seconds(1))
             session?.forceReconnect()
         } catch {

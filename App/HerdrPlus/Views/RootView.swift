@@ -110,6 +110,7 @@ struct RootView: View {
                 switch sheet {
                 case .newSpace(let project): NewSpaceSheet(project: project)
                 case .addMachine: AddMachineSheet()
+                case .machineSetup(let id): MachineSetupSheet(machineID: id)
                 case .newWorktree(let parent): NewWorktreeSheet(parent: parent)
                 case .textPrompt(let prompt): TextPromptSheet(prompt: prompt)
                 case .picture(let picture): PictureSheet(picture: picture)

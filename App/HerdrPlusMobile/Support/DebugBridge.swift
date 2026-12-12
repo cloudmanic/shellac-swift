@@ -61,14 +61,14 @@ final class DebugBridge {
         let words = rest.split(separator: " ").map(String.init)
         switch parts.first ?? "" {
         case "pubkey":
-            say("pubkey \(model.publicKeyLine)")
+            say("pubkey \(model.publicKeyLine ?? "none")")
         case "add-machine":
             guard words.count >= 4 else { return say("usage: add-machine NAME HOST USER PORT [SESSION]") }
             model.addMachine(name: words[0], host: words[1], user: words[2], port: Int(words[3]), session: words.count > 4 ? words[4] : nil)
         case "remove-machines":
             model.machines.map(\.id).forEach(model.removeMachine)
-        case "allow-key":
-            if let machine = model.machines.first { model.allowKey(on: machine.id, password: rest) }
+        case "sign-in":
+            if let machine = model.machines.first { model.signIn(to: machine.id, password: rest) }
         case "open":
             let all = model.projects.flatMap { $0.spaces.flatMap { [$0] + $0.worktrees } }
             if let found = all.first(where: { $0.space.name == rest }) { model.selection = found.ref } else { say("no space \(rest)") }
@@ -80,6 +80,7 @@ final class DebugBridge {
             case "agents": model.sheet = .agents
             case "newspace": model.sheet = .newSpace(project: nil)
             case "addmachine": model.sheet = .addMachine
+            case "machine": model.sheet = model.machines.first.map { .machine($0.id) }
             default: model.sheet = nil
             }
         case "new-space":
@@ -135,6 +136,9 @@ final class DebugBridge {
         var lines = ["--- dump"]
         for machine in model.machines {
             lines.append("machine \(machine.name) host=\(machine.sshHost ?? "") phase=\(model.session(machine.id)?.phase.isConnected == true ? "connected" : model.statusText(machine)) terminals=\(model.session(machine.id)?.terminals.count ?? 0)")
+            if let setup = model.setups[machine.id] {
+                lines.append("  setup done=\(setup.done) now=\(setup.now ?? "-") needsPassword=\(setup.needsPassword) error=\(setup.error ?? "-")")
+            }
         }
         for project in model.projects {
             lines.append("project \(project.name): " + project.spaces.map { "\($0.space.name)(\($0.space.tabs.count) tabs)" }.joined(separator: ", "))

@@ -9,6 +9,7 @@
 import AppKit
 import Combine
 import HerdrKit
+import HerdrSSH
 import Network
 import SwiftUI
 
@@ -16,6 +17,7 @@ import SwiftUI
 enum ActiveSheet: Identifiable, Equatable {
     case newSpace(project: String?)
     case addMachine
+    case machineSetup(String)
     case newWorktree(parent: SpaceRef)
     case textPrompt(TextPrompt)
     case picture(PicturePreview)
@@ -24,6 +26,7 @@ enum ActiveSheet: Identifiable, Equatable {
         switch self {
         case .newSpace: return "newSpace"
         case .addMachine: return "addMachine"
+        case .machineSetup(let id): return "setup-\(id)"
         case .newWorktree(let p): return "wt-\(p.spaceID)"
         case .textPrompt(let p): return "prompt-\(p.id)"
         case .picture(let p): return "picture-\(p.id)"
@@ -137,6 +140,23 @@ final class AppModel: ObservableObject {
     /// Installs and updates Herdr Core on the machines.
     let cores = CoreManager()
     let links = LinkManager()
+    /// The identity each machine showed the first time the app signed in to it.
+    let hostKeys: KnownHosts
+    /// The one-time work to let the app's key into a machine, for the machines where it runs
+    /// or ran in this session.
+    @Published private(set) var setups: [String: MachineSetup] = [:]
+    /// The entry that lets the person's other devices reach this Mac, when there is one.
+    @Published private(set) var sharedSelf: MachineConfig?
+    /// What is wrong with reaching this Mac from other devices, in words to show.
+    @Published private(set) var sharedSelfNote: String?
+    /// True when this Mac is in the shared list but its own account does not allow the app's key.
+    @Published private(set) var sharedSelfNeedsKey = false
+    /// The machines where a sign-in with this Mac's own SSH was tried in this run, so it is tried once.
+    private var triedMacSSH: Set<String> = []
+    /// How many times in a row the app's own SSH code did not reach each machine.
+    private var misses: [String: Int] = [:]
+    /// The machine list the person's devices share, or nil when this run does not share.
+    private var cloud: MachineCloudStore?
     /// The machine the next New Space sheet starts on, when the person chose one first.
     var newSpaceMachine: String?
     /// The tab the Settings window shows.
@@ -171,6 +191,7 @@ final class AppModel: ObservableObject {
         self.settings = config.loadSettings()
         self.machines = config.loadMachines()
         self.state = config.loadState()
+        self.hostKeys = KnownHosts(url: config.paths.config.appendingPathComponent("known-hosts.json"))
         applyTheme()
     }
 
@@ -178,7 +199,12 @@ final class AppModel: ObservableObject {
 
     /// Connects every machine and starts listening for wake, network and appearance changes.
     func start() {
-        for machine in machines { connect(machine) }
+        cores.login = { [weak self] in self?.login(for: $0) }
+        cores.hostKeys = hostKeys
+        cloud = MachineCloudStore()
+        cloud?.onChange = { [weak self] in self?.syncMachines() }
+        syncMachines()
+        for machine in machines where sessions[machine.id] == nil { connect(machine) }
 
         // After sleep every line is dead but may not have noticed, so all are redialed at once.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
@@ -209,12 +235,28 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// How the app's own SSH code signs in to a machine. Nil for this Mac, for a machine this
+    /// Mac reaches with its own `ssh` program, and for one whose account is not known yet.
+    func login(for machine: MachineConfig, password: String? = nil) -> SSHLogin? {
+        guard machine.usesSystemSSH != true, let endpoint = machine.endpoint else { return nil }
+        let keys = password == nil ? AppKeys.all(paths: config.paths) : []
+        return SSHLogin(host: endpoint.host, port: endpoint.port, user: endpoint.user, identities: keys, password: password)
+    }
+
+    /// Builds the carrier for one connection attempt, from the machine as it is saved now.
+    private func makeTransport(for machineID: String) throws -> ByteTransport {
+        guard let machine = machine(machineID) else { throw ConnectFailureError(.other("This machine was removed.")) }
+        guard let host = machine.sshHost else { return try TransportFactory.make(target: .local, session: machine.session) }
+        if machine.usesSystemSSH == true { return try TransportFactory.make(target: .ssh(host: host), session: machine.session) }
+        guard let login = login(for: machine) else { throw ConnectFailureError(.other("Looking up \(machine.name)…")) }
+        return SSHTransport(login: login, command: CoreCommand.connectLine(session: machine.session), hostKeys: hostKeys)
+    }
+
     /// Creates the session and layout store for a machine and starts connecting.
     private func connect(_ machine: MachineConfig) {
-        let target: MachineTarget = machine.sshHost.map { .ssh(host: $0) } ?? .local
-        let sessionName = machine.session
-        let session = MachineSession(id: machine.id) {
-            try TransportFactory.make(target: target, session: sessionName)
+        let session = MachineSession(id: machine.id) { [weak self] in
+            guard let self else { throw ConnectFailureError(.other("The app is closing.")) }
+            return try self.makeTransport(for: machine.id)
         }
         let store = LayoutStore(session: session)
         sessions[machine.id] = session
@@ -246,11 +288,31 @@ final class AppModel: ObservableObject {
                 guard let self, let session, case .waiting(.coreMissing, _) = phase else { return }
                 self.cores.installIfMissing(machine, session: session)
             }.store(in: &bag)
+        // A machine that refuses the app's key gets the key added, and the steps are noted
+        // for the person to read.
+        session.$phase.removeDuplicates()
+            .sink { [weak self] phase in
+                guard let self else { return }
+                switch phase {
+                case .waiting(.needsLogin(let text), _): self.keyRefused(machine.id, reason: text)
+                case .waiting(.unreachable(let text), _), .waiting(.other(let text), _): self.notReached(machine.id, reason: text)
+                case .connected:
+                    self.misses[machine.id] = nil
+                    self.setupConnected(machine.id)
+                default: break
+                }
+            }.store(in: &bag)
         session.notices.sink { [weak self] notice in
             Task { @MainActor in self?.handle(notice, machineID: machine.id) }
         }.store(in: &bag)
         cancellables[machine.id] = bag
-        session.start()
+        // The first time, this Mac's SSH settings are asked for the machine's real address
+        // and account, because the app's own SSH code does not read those settings.
+        if !machine.isLocal, machine.user == nil {
+            Task { await resolve(machine.id); session.start() }
+        } else {
+            session.start()
+        }
     }
 
     /// Reacts to things a machine reports: status changes become notifications, and a shell
@@ -1149,12 +1211,302 @@ final class AppModel: ObservableObject {
 
     // MARK: - Machines
 
-    /// Adds a machine and starts connecting to it.
-    func addMachine(name: String, sshHost: String?, session: String? = nil) {
+    /// Adds a machine and starts connecting to it. The steps of its setup are noted from the
+    /// start, so the person can follow them.
+    @discardableResult
+    func addMachine(name: String, sshHost: String?, session: String? = nil) -> MachineConfig {
         let machine = MachineConfig(name: name, sshHost: sshHost, session: session)
         machines.append(machine)
-        config.save(machines)
+        if !machine.isLocal { setups[machine.id] = MachineSetup() }
+        machinesChanged()
         connect(machine)
+        return machine
+    }
+
+    /// Saves the machine list and shares the change with the person's other devices.
+    private func machinesChanged() {
+        config.save(machines)
+        syncMachines()
+    }
+
+    // MARK: - The app's key
+
+    /// Asks this Mac's SSH settings where a machine really is and which account to use, and
+    /// saves the answer with the machine.
+    private func resolve(_ machineID: String) async {
+        guard let host = machine(machineID)?.sshHost else { return }
+        let found = await SystemSSH.resolve(host: host)
+        guard let index = machines.firstIndex(where: { $0.id == machineID }) else { return }
+        let typed = host.split(separator: "@", maxSplits: 1).map(String.init)
+        machines[index].user = found?.user ?? (typed.count == 2 ? typed[0] : NSUserName())
+        if let found {
+            machines[index].hostName = found.hostName == typed.last ? nil : found.hostName
+            machines[index].port = found.port == 22 ? nil : found.port
+            machines[index].usesSystemSSH = found.needsSystemSSH ? true : nil
+        }
+        machinesChanged()
+    }
+
+    /// Reacts to a machine that refused the app's key. The first time in a run, the app
+    /// signs in with this Mac's own SSH and adds its key. When that does not work, only the
+    /// person's password can go on.
+    private func keyRefused(_ machineID: String, reason: String) {
+        guard let machine = machine(machineID), machine.usesSystemSSH != true else { return }
+        if reason.lowercased().contains("host key") {
+            var setup = setups[machineID] ?? MachineSetup()
+            setup.now = nil
+            setup.error = MachineSetup.words(for: .needsLogin(reason), machine: machine)
+            if setups[machineID] != setup { setups[machineID] = setup }
+            return
+        }
+        if !triedMacSSH.contains(machineID) {
+            triedMacSSH.insert(machineID)
+            Task { await addKeyWithMacSSH(machineID) }
+        } else if setups[machineID]?.now == nil, setups[machineID]?.needsPassword != true {
+            var setup = setups[machineID] ?? MachineSetup()
+            setup.needsPassword = true
+            setups[machineID] = setup
+        }
+    }
+
+    /// Reacts to a machine the app's own SSH code did not reach. After two misses in a row,
+    /// this Mac's `ssh` is asked. When it gets in, the machine needs something only `ssh`
+    /// knows, such as a setting in `~/.ssh/config`, and is connected with `ssh` from then on.
+    private func notReached(_ machineID: String, reason: String) {
+        guard let machine = machine(machineID), let host = machine.sshHost, machine.usesSystemSSH != true,
+              reason.hasPrefix("ssh: connect to host") || reason.hasPrefix("SSH error:") else { return }
+        misses[machineID, default: 0] += 1
+        guard misses[machineID] == 2 else { return }
+        Task {
+            let result = await SystemSSH.run("true", host: host)
+            guard result.code == 0, let index = machines.firstIndex(where: { $0.id == machineID }), machines[index].usesSystemSSH != true,
+                  sessions[machineID]?.phase != .connected else { return }
+            machines[index].usesSystemSSH = true
+            machinesChanged()
+            sessions[machineID]?.forceReconnect()
+        }
+    }
+
+    /// Signs in to a machine the way the person already can from this Mac, and adds the
+    /// app's key there.
+    private func addKeyWithMacSSH(_ machineID: String) async {
+        guard let machine = machine(machineID), let host = machine.sshHost else { return }
+        var setup = setups[machineID] ?? MachineSetup()
+        guard let key = AppKeys.primary(paths: config.paths, creating: true) else {
+            setup.now = nil
+            setup.error = "Herdr Plus could not read its key from your iCloud Keychain. Check that iCloud Keychain is on for this Mac."
+            setups[machineID] = setup
+            return
+        }
+        setup.finish(next: "Signing in to \(machine.name) with this Mac's SSH key…")
+        setups[machineID] = setup
+        let line = key.installLine(comment: AppKeys.comment)
+        var result = await SystemSSH.run(line, host: host, user: machine.user, port: machine.port)
+        // A machine added on another device can have a name that only that device's SSH
+        // settings know. Its real address is tried too.
+        if result.code != 0, let real = machine.hostName, real != host {
+            result = await SystemSSH.run(line, host: real, user: machine.user, port: machine.port)
+        }
+        if result.code == 0 {
+            setup.finish("Signed in to \(machine.name) with this Mac's SSH key.", "Added the Herdr Plus key to \(machine.name).", next: "Connecting with the Herdr Plus key…")
+            setups[machineID] = setup
+            sessions[machineID]?.reconnectNow()
+        } else {
+            setup.now = nil
+            setup.needsPassword = true
+            setups[machineID] = setup
+        }
+    }
+
+    /// Signs in to a machine once with the person's password and adds the app's key there.
+    /// The password is used for this one sign-in and is not kept.
+    func signIn(to machineID: String, password: String) {
+        guard let machine = machine(machineID), let login = login(for: machine, password: password) else { return }
+        var setup = setups[machineID] ?? MachineSetup()
+        guard let key = AppKeys.primary(paths: config.paths, creating: true) else {
+            setup.error = "Herdr Plus could not read its key from your iCloud Keychain. Check that iCloud Keychain is on for this Mac."
+            setups[machineID] = setup
+            return
+        }
+        setup.finish(next: "Signing in to \(machine.name) with your password…")
+        setups[machineID] = setup
+        Task {
+            let result = await SSHCommand.run(key.installLine(comment: AppKeys.comment), login: login, hostKeys: hostKeys, timeout: 30)
+            var setup = setups[machineID] ?? MachineSetup()
+            if result.succeeded {
+                setup.finish("Signed in to \(machine.name) with your password. The password is not saved.", "Added the Herdr Plus key to \(machine.name).", next: "Connecting with the Herdr Plus key…")
+                setups[machineID] = setup
+                sessions[machineID]?.reconnectNow()
+            } else {
+                setup.now = nil
+                setup.needsPassword = true
+                setup.error = MachineSetup.words(for: result.failure, machine: machine, signedInWithPassword: true)
+                setups[machineID] = setup
+            }
+        }
+    }
+
+    /// Notes the last step of a setup when its machine connects.
+    private func setupConnected(_ machineID: String) {
+        guard var setup = setups[machineID], let machine = machine(machineID) else { return }
+        setup.finish(machine.usesSystemSSH == true ? "Connected to \(machine.name) with this Mac's SSH." : "Connected to \(machine.name) with the Herdr Plus key.")
+        if setups[machineID] != setup { setups[machineID] = setup }
+    }
+
+    /// Forgets the notes of a finished setup, when the person closed them.
+    func closeSetup(_ machineID: String) {
+        if sessions[machineID]?.phase == .connected { setups[machineID] = nil }
+    }
+
+    /// Trusts the identity a machine shows now, after the person said the machine was set up again.
+    func trustNewIdentity(of machineID: String) {
+        guard let endpoint = machine(machineID)?.endpoint else { return }
+        hostKeys.forget(host: endpoint.host, port: endpoint.port)
+        setups[machineID]?.error = nil
+        sessions[machineID]?.reconnectNow()
+    }
+
+    // MARK: - Shared machine list
+
+    /// Where the shared list as this Mac last left it is kept.
+    private var ledgerURL: URL { config.paths.cache.appendingPathComponent("machine-sync.json") }
+
+    /// Reads the shared list as this Mac last left it.
+    private func loadLedger() -> MachineCloud {
+        (try? Data(contentsOf: ledgerURL)).flatMap { try? JSONDecoder().decode(MachineCloud.self, from: $0) } ?? MachineCloud()
+    }
+
+    /// Where the id of the entry this Mac made for itself is kept.
+    private var selfEntryURL: URL { config.paths.cache.appendingPathComponent("shared-self-id") }
+
+    /// The id of the entry this Mac made for itself, when it made one.
+    private var selfEntryID: String? {
+        (try? String(contentsOf: selfEntryURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// True for an entry that points at this Mac: the one this Mac made for the other
+    /// devices, or one another device added by this Mac's name. Here the Mac is already in
+    /// the list as itself.
+    private func isThisMac(_ machine: MachineConfig) -> Bool {
+        if machine.id == selfEntryID { return true }
+        guard let host = machine.endpoint?.host ?? machine.sshHost?.split(separator: "@").last.map(String.init) else { return false }
+        if Self.localAddresses.contains(host.lowercased()) { return true }
+        // A Mac has the same short name on the local network and on a VPN. An address made
+        // of numbers has no name to compare.
+        let short = host.lowercased().split(separator: ".").first.map(String.init) ?? host.lowercased()
+        return Int(short) == nil && short == LinkManager.localHost
+    }
+
+    /// The addresses of this Mac's network connections. A loopback address is left out,
+    /// because it is every device's own and so names no machine.
+    private static let localAddresses: Set<String> = {
+        var found: Set<String> = []
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return found }
+        defer { freeifaddrs(list) }
+        var item = list
+        while let entry = item {
+            defer { item = entry.pointee.ifa_next }
+            guard let address = entry.pointee.ifa_addr, [AF_INET, AF_INET6].contains(Int32(address.pointee.sa_family)),
+                  entry.pointee.ifa_flags & UInt32(IFF_LOOPBACK) == 0 else { continue }
+            var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST) == 0 {
+                found.insert(String(cString: name).lowercased())
+            }
+        }
+        return found
+    }()
+
+    /// How sharing stands, for checks: the machines in the shared list and the keys this Mac holds.
+    var sharingSummary: String {
+        let shared = cloud.map { store in store.read().records.values.filter { !$0.removed }.map(\.machine.name).sorted().joined(separator: ",") }
+        return "shared=\(shared ?? "off") keys=\(AppKeys.all(paths: config.paths).count)"
+    }
+
+    /// Brings this Mac's machine list and the shared list in line: machines added, changed
+    /// or removed on another device are taken over, and this Mac's changes are sent.
+    func syncMachines() {
+        guard let cloud else { return }
+        let theirs = cloud.read()
+        let result = MachineSync.merge(local: machines, ledger: loadLedger(), cloud: theirs, now: Date().timeIntervalSince1970, isSelf: isThisMac)
+        apply(result.machines)
+        if let data = try? JSONEncoder().encode(result.cloud) { try? data.write(to: ledgerURL, options: .atomic) }
+        if result.cloud != theirs { cloud.write(result.cloud) }
+        let mine = result.cloud.records.values.filter { !$0.removed && isThisMac($0.machine) }.map(\.machine).min { $0.id < $1.id }
+        if sharedSelf != mine { sharedSelf = mine }
+    }
+
+    /// Makes the machine list what a merge decided, and connects, reconnects and
+    /// disconnects to match.
+    private func apply(_ next: [MachineConfig]) {
+        guard next != machines else { return }
+        let before = Dictionary(machines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for machine in machines where !next.contains(where: { $0.id == machine.id }) { drop(machine.id) }
+        machines = next
+        config.save(machines)
+        for machine in next {
+            guard let old = before[machine.id] else {
+                if sessions[machine.id] == nil { connect(machine) }
+                continue
+            }
+            // The carrier is built from the saved machine, so a new line picks up the change.
+            let moved = old.sshHost != machine.sshHost || old.hostName != machine.hostName || old.user != machine.user
+                || old.port != machine.port || old.session != machine.session || old.usesSystemSSH != machine.usesSystemSSH
+            if moved { sessions[machine.id]?.forceReconnect() }
+        }
+        links.schedule(self)
+    }
+
+    /// Lets the person's other devices reach this Mac: adds the app's key to this Mac's own
+    /// account, and puts the Mac in the shared machine list when no device did so already.
+    func shareThisMac() {
+        guard cloud != nil, let key = AppKeys.primary(paths: config.paths, creating: true) else {
+            sharedSelfNote = "Herdr Plus could not read its key from your iCloud Keychain. Check that iCloud Keychain is on for this Mac."
+            return
+        }
+        let local = machines.first(where: \.isLocal)
+        var entry = MachineConfig(name: Host.current().localizedName ?? "Mac", sshHost: local?.linkAddress.flatMap { $0.isEmpty ? nil : $0 } ?? LinkManager.localHost, session: local?.session)
+        entry.user = NSUserName()
+        Task {
+            let added = (try? await CoreInstaller.install(on: .local, line: key.installLine(comment: AppKeys.comment), timeout: 15)) != nil
+            guard added else { sharedSelfNote = "Herdr Plus could not add its key to this Mac's ~/.ssh/authorized_keys file."; return }
+            if sharedSelf == nil {
+                try? entry.id.write(to: selfEntryURL, atomically: true, encoding: .utf8)
+                var ledger = loadLedger()
+                ledger.records[entry.id] = SyncedMachine(machine: entry, changed: Date().timeIntervalSince1970)
+                if let data = try? JSONEncoder().encode(ledger) { try? data.write(to: ledgerURL, options: .atomic) }
+                syncMachines()
+            }
+            await checkSharedSelf()
+        }
+    }
+
+    /// Takes this Mac out of the shared machine list. The key stays in this Mac's account,
+    /// where it does nothing when no device connects.
+    func stopSharingThisMac() {
+        guard let entry = sharedSelf else { return }
+        var ledger = loadLedger()
+        ledger.records[entry.id] = SyncedMachine(machine: entry, changed: Date().timeIntervalSince1970, removed: true)
+        if let data = try? JSONEncoder().encode(ledger) { try? data.write(to: ledgerURL, options: .atomic) }
+        sharedSelfNote = nil
+        sharedSelfNeedsKey = false
+        syncMachines()
+    }
+
+    /// Checks that this Mac lets the app's key in over SSH, which is how the other devices
+    /// reach it. The usual reason it does not is that Remote Login is off.
+    func checkSharedSelf() async {
+        guard sharedSelf != nil else { sharedSelfNote = nil; sharedSelfNeedsKey = false; return }
+        let login = SSHLogin(host: "127.0.0.1", user: NSUserName(), identities: AppKeys.all(paths: config.paths))
+        let result = await SSHCommand.run("true", login: login, hostKeys: hostKeys, timeout: 10)
+        sharedSelfNeedsKey = false
+        if result.succeeded { sharedSelfNote = nil; return }
+        if case .unreachable = result.failure {
+            sharedSelfNote = "Remote Login is off on this Mac, so other devices cannot connect. Turn it on in System Settings > General > Sharing."
+        } else {
+            sharedSelfNeedsKey = true
+            sharedSelfNote = "This Mac does not have the Herdr Plus key yet, so your other devices must sign in with your password."
+        }
     }
 
     /// The git state of a space's folder, or nil when the folder is not in a git checkout.
@@ -1193,7 +1545,7 @@ final class AppModel: ObservableObject {
     func renameMachine(_ id: String, to name: String) {
         guard let i = machines.firstIndex(where: { $0.id == id }) else { return }
         machines[i].name = name
-        config.save(machines)
+        machinesChanged()
     }
 
     /// Sets what the other machines give `ssh` to reach a machine. Empty text goes back to
@@ -1202,12 +1554,19 @@ final class AppModel: ObservableObject {
         guard let i = machines.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = address.trimmingCharacters(in: .whitespaces)
         machines[i].linkAddress = trimmed.isEmpty ? nil : trimmed
-        config.save(machines)
+        machinesChanged()
         links.schedule(self)
     }
 
-    /// Forgets a machine. Its terminals keep running there.
+    /// Forgets a machine, here and on the person's other devices. Its terminals keep running there.
     func removeMachine(_ id: String) {
+        drop(id)
+        machines.removeAll { $0.id == id }
+        machinesChanged()
+    }
+
+    /// Ends a machine's connection and forgets what was built for it.
+    private func drop(_ id: String) {
         // The machine's own list is cleaned before its connection ends; the other
         // machines drop it at the next check.
         if let machine = machines.first(where: { $0.id == id }), let session = sessions[id] {
@@ -1216,12 +1575,13 @@ final class AppModel: ObservableObject {
         sessions.removeValue(forKey: id)
         stores.removeValue(forKey: id)
         cancellables.removeValue(forKey: id)
+        setups[id] = nil
+        triedMacSSH.remove(id)
+        misses[id] = nil
         for (key, controller) in terminalControllers where controller.machineID == id {
             controller.shutdown()
             terminalControllers.removeValue(forKey: key)
         }
-        machines.removeAll { $0.id == id }
-        config.save(machines)
     }
 
     // MARK: - Inbox

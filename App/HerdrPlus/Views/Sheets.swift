@@ -236,25 +236,35 @@ struct NewSpaceSheet: View {
     }
 }
 
-/// Adds a machine reached over SSH.
+/// Adds a machine reached over SSH, then shows the steps of its setup.
 struct AddMachineSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var host = ""
+    /// The machine that was added, once the form is done.
+    @State private var added: String?
     @FocusState private var hostFocused: Bool
 
     var body: some View {
+        if let added {
+            MachineSetupSheet(machineID: added)
+        } else {
+            form
+        }
+    }
+
+    /// The form that asks where the machine is.
+    private var form: some View {
         let trimmedHost = host.trimmingCharacters(in: .whitespaces)
         let valid = !trimmedHost.isEmpty && !trimmedHost.hasPrefix("-") && !trimmedHost.contains(" ")
-        SheetFrame(
+        let shown = name.trimmingCharacters(in: .whitespaces)
+        return SheetFrame(
             title: "Add Machine",
-            subtitle: "Herdr Plus connects with your Mac's own SSH, so anything that works in “ssh” works here: host aliases, keys, agents and jump hosts. If the machine has no Herdr Core, Herdr Plus installs it there.",
+            subtitle: MachineSetup.explanation(for: "the machine") + " If the machine has no Herdr Core, Herdr Plus installs it there.",
             confirm: "Add", canConfirm: valid
         ) {
-            let shown = name.trimmingCharacters(in: .whitespaces)
-            model.addMachine(name: shown.isEmpty ? trimmedHost : shown, sshHost: trimmedHost)
-            dismiss()
+            added = model.addMachine(name: shown.isEmpty ? trimmedHost : shown, sshHost: trimmedHost).id
         } content: {
             Form {
                 LabeledContent("SSH Host") {
@@ -267,6 +277,111 @@ struct AddMachineSheet: View {
             .formStyle(.columns)
         }
         .onAppear { hostFocused = true }
+    }
+}
+
+/// Shows how the setup of a machine stands: what the app did, what it does now, and a
+/// password box when the app cannot get in by itself.
+struct MachineSetupSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let machineID: String
+    @State private var password = ""
+    @FocusState private var passwordFocused: Bool
+
+    var body: some View {
+        let machine = model.machine(machineID)
+        let name = machine?.name ?? "the machine"
+        let phase = model.session(machineID)?.phase ?? .idle
+        let setup = model.setups[machineID] ?? MachineSetup()
+        let now = model.cores.working[machineID] ?? Self.waiting(phase, setup: setup, name: name)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(phase == .connected ? "\(name) Is Ready" : "Setting Up \(name)").font(.title3.weight(.semibold))
+                Text(MachineSetup.explanation(for: name))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(setup.done, id: \.self) { step in
+                    Label { Text(step).fixedSize(horizontal: false, vertical: true) } icon: {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                }
+                if let now {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(now).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if setup.needsPassword, phase != .connected { passwordBox(machine, name: name) }
+            if let error = setup.error ?? model.cores.failures[machineID] {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            if case .waiting(.needsLogin(let text), _) = phase, text.lowercased().contains("host key") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("A machine shows a new identity after its system was set up again. Trust it only if you know that is what happened.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Trust the New Identity") { model.trustNewIdentity(of: machineID) }
+                }
+            }
+            HStack {
+                Spacer()
+                if phase == .connected {
+                    Button("Done") { close() }.keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Close") { close() }.keyboardShortcut(.cancelAction)
+                    if setup.needsPassword {
+                        Button("Sign In") { signIn() }.keyboardShortcut(.defaultAction).disabled(password.isEmpty)
+                    }
+                }
+            }
+        }
+        .padding(22)
+        .frame(width: 460)
+        .onChange(of: setup.needsPassword, initial: true) { _, needed in if needed { passwordFocused = true } }
+    }
+
+    /// The question for the person's password, with what the app does with it.
+    private func passwordBox(_ machine: MachineConfig?, name: String) -> some View {
+        let user = machine?.endpoint?.user ?? "your account"
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("This Mac's own SSH key did not get in to \(name). Type the password of \(user) on \(name). Herdr Plus uses it one time to add its key, and does not save it.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            SecureField("Password of \(user)", text: $password)
+                .textFieldStyle(.roundedBorder)
+                .focused($passwordFocused)
+                .onSubmit { signIn() }
+        }
+    }
+
+    /// What the app does right now, or nil when it waits for the person. A machine that
+    /// cannot be reached says so, in place of the step that waits for it.
+    private static func waiting(_ phase: ConnectionPhase, setup: MachineSetup, name: String) -> String? {
+        switch phase {
+        case .connected: return nil
+        case .connecting, .idle: return setup.now ?? "Connecting to \(name)…"
+        case .waiting(let failure, _):
+            switch failure {
+            case .needsLogin: return setup.now
+            case .coreMissing: return "Installing Herdr Core on \(name)…"
+            case .unreachable(let text), .other(let text): return "Trying to reach \(name)… (\(text))"
+            }
+        }
+    }
+
+    /// Signs in with the typed password, which is then cleared.
+    private func signIn() {
+        guard !password.isEmpty else { return }
+        model.signIn(to: machineID, password: password)
+        password = ""
+    }
+
+    /// Closes the sheet. The setup goes on by itself when it is not done.
+    private func close() {
+        model.closeSetup(machineID)
+        dismiss()
     }
 }
 

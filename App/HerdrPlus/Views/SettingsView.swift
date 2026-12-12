@@ -168,7 +168,7 @@ struct MachineSettings: View {
                     MachineSettingsRow(machine: machine)
                 }
             } footer: {
-                Text("Removing a machine only forgets it here. Its terminals keep running.")
+                Text("Your machines are the same on every device where you use Herdr Plus with your iCloud account. Removing a machine forgets it on all of them. Its terminals keep running.")
             }
             if model.machines.count > 1 { MachineLinksSection() }
             Section {
@@ -199,6 +199,7 @@ struct MachineSettings: View {
 struct MachineSettingsRow: View {
     @EnvironmentObject private var model: AppModel
     let machine: MachineConfig
+    @State private var settingUp = false
 
     var body: some View {
         let session = model.session(machine.id)
@@ -209,7 +210,7 @@ struct MachineSettingsRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(machine.name)
-                    Text(machine.sshHost.map { "ssh \($0)" } ?? "Herdr Core on this Mac")
+                    Text(address)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -240,7 +241,13 @@ struct MachineSettingsRow: View {
                     }
                 }
             } else if let detail = info.detail {
-                Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if case .waiting(.needsLogin, _) = phase, machine.usesSystemSSH != true {
+                        Spacer()
+                        Button("Open Setup…") { settingUp = true }
+                    }
+                }
             }
             if let failure = model.cores.failures[machine.id], working == nil {
                 Label(failure, systemImage: "exclamationmark.triangle.fill")
@@ -252,8 +259,60 @@ struct MachineSettingsRow: View {
             if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !facts.hasDiskAccess {
                 macNotice(facts)
             }
+            if machine.isLocal { otherDevices }
         }
         .padding(.vertical, 2)
+        .sheet(isPresented: $settingUp) {
+            MachineSetupSheet(machineID: machine.id).environmentObject(model)
+        }
+    }
+
+    /// How the app reaches the machine, in one line.
+    private var address: String {
+        guard machine.sshHost != nil else { return "Herdr Core on this Mac" }
+        if machine.usesSystemSSH == true { return "ssh \(machine.sshHost ?? "")" }
+        guard let endpoint = machine.endpoint else { return machine.sshHost ?? "" }
+        return "\(endpoint.user)@\(endpoint.host)" + (endpoint.port == 22 ? "" : ":\(endpoint.port)")
+    }
+
+    /// Lets the person's iPhone, iPad and other Macs reach this Mac, and says how that stands.
+    @ViewBuilder private var otherDevices: some View {
+        if let entry = model.sharedSelf {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Your other devices connect to this Mac at \(entry.endpoint?.host ?? entry.sshHost ?? "").")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Stop") { model.stopSharingThisMac() }
+                }
+                if let note = model.sharedSelfNote {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(note, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        if model.sharedSelfNeedsKey {
+                            Spacer()
+                            Button("Add the Key to This Mac") { model.shareThisMac() }
+                        }
+                    }
+                }
+            }
+            .task { await model.checkSharedSelf() }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Herdr Plus on your iPhone, iPad and other Macs can connect to this Mac too.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Use This Mac from My Other Devices") { model.shareThisMac() }
+                }
+                Text("This adds the Herdr Plus key to this Mac's ~/.ssh/authorized_keys file and puts this Mac in the machine list of your other devices. Remote Login must be on in System Settings > General > Sharing.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let note = model.sharedSelfNote {
+                    Label(note, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     /// Rename, reconnect and remove.

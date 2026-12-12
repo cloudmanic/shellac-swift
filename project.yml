@@ -24,6 +24,8 @@ targets:
     dependencies:
       - package: HerdrKit
         product: HerdrKit
+      - package: HerdrKit
+        product: HerdrSSH
       - package: SwiftTerm
         product: SwiftTerm
       - package: Sparkle
@@ -40,9 +42,23 @@ targets:
         SUFeedURL: https://herdrplus.com/appcast.xml
         SUPublicEDKey: "xkBcGmj2a1ohaSIaH/MazV2GFW67UQ7n3iRDGuD+swI="
         SUEnableAutomaticChecks: true
+    # The key and the machine list are shared with the iPhone and iPad app through the
+    # person's iCloud account. Apple allows that only with the profile in signing/.
+    entitlements:
+      path: App/HerdrPlus/HerdrPlus.entitlements
+      properties:
+        com.apple.application-identifier: AA76KHYRNV.com.cloudmanic.herdrplus
+        com.apple.developer.team-identifier: AA76KHYRNV
+        keychain-access-groups:
+          - AA76KHYRNV.com.cloudmanic.herdrplus.shared
+        com.apple.developer.ubiquity-kvstore-identifier: AA76KHYRNV.com.cloudmanic.herdrplus
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.herdrplus
+        PROVISIONING_PROFILE_SPECIFIER: Herdr Plus Mac Direct
+        # A debugging entitlement is not in the profile, and macOS refuses to start an app
+        # that asks for more than its profile allows.
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
         PRODUCT_NAME: Herdr Plus
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
@@ -57,7 +73,6 @@ targets:
         Release:
           # Apple's notary service needs a signing time stamp and no debugging entitlement.
           OTHER_CODE_SIGN_FLAGS: --timestamp
-          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
   # The iPhone and iPad app. It shares HerdrKit and the views in App/Shared with the Mac app,
   # and signs in to machines with its own SSH code, because iOS cannot run the ssh program.
   HerdrPlusMobile:
@@ -96,6 +111,14 @@ targets:
         NSPhotoLibraryUsageDescription: Herdr Plus sends the pictures you pick to your agent.
         NSLocalNetworkUsageDescription: Herdr Plus connects to the machines you add, which can be on your local network.
         ITSAppUsesNonExemptEncryption: false
+    # The same keychain group and iCloud store as the Mac app, so both hold the same key
+    # and the same machine list.
+    entitlements:
+      path: App/HerdrPlusMobile/HerdrPlusMobile.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.cloudmanic.herdrplus.shared
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.cloudmanic.herdrplus
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cloudmanic.herdrplus.ios

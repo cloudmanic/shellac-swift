@@ -233,7 +233,7 @@ public final class SSHTransport: ByteTransport, @unchecked Sendable {
 private final class LoginDelegate: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable {
     private let login: SSHLogin
     private let refused: () -> Void
-    private var triedKey = false
+    private var keysTried = 0
     private var triedPassword = false
 
     /// Keeps the login and what to call when every offer was refused.
@@ -244,9 +244,9 @@ private final class LoginDelegate: NIOSSHClientUserAuthenticationDelegate, @unch
 
     /// Called by the library for each sign-in attempt, on the connection's own thread.
     func nextAuthenticationType(availableMethods: NIOSSHAvailableUserAuthenticationMethods, nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>) {
-        if let identity = login.identity, !triedKey, availableMethods.contains(.publicKey) {
-            triedKey = true
-            let key = NIOSSHPrivateKey(ed25519Key: identity.key)
+        if keysTried < login.identities.count, availableMethods.contains(.publicKey) {
+            let key = NIOSSHPrivateKey(ed25519Key: login.identities[keysTried].key)
+            keysTried += 1
             nextChallengePromise.succeed(.init(username: login.user, serviceName: "", offer: .privateKey(.init(privateKey: key))))
         } else if let password = login.password, !triedPassword, availableMethods.contains(.password) {
             triedPassword = true

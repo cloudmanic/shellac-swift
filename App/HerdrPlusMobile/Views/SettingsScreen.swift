@@ -10,7 +10,7 @@ import HerdrKit
 import SwiftUI
 import UIKit
 
-/// The app's settings: the machines, this device's key, and how the app looks.
+/// The app's settings: the machines, the app's key, and how the app looks.
 struct SettingsScreen: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
@@ -27,7 +27,7 @@ struct SettingsScreen: View {
                         Label("Add a Machine", systemImage: "plus").foregroundStyle(SwiftUI.Color(theme.interface.accent))
                     }
                 }
-                DeviceKeySection()
+                AppKeySection()
                 Section("Appearance") {
                     Picker("Theme", selection: $model.settings.themeMode) {
                         ForEach(ThemeMode.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
@@ -83,31 +83,36 @@ private struct MachineRow: View {
     }
 }
 
-/// Shows this device's public key, to copy to a machine.
-struct DeviceKeySection: View {
+/// Shows the app's public key, to copy to a machine by hand.
+struct AppKeySection: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
     @State private var copied = false
 
     var body: some View {
         Section {
-            Text(model.publicKeyLine)
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-            Button {
-                UIPasteboard.general.string = model.publicKeyLine
-                copied = true
-            } label: {
-                Label(copied ? "Copied" : "Copy Key", systemImage: copied ? "checkmark" : "doc.on.doc")
+            if let line = model.publicKeyLine {
+                Text(line)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Button {
+                    UIPasteboard.general.string = line
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy Key", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                ShareLink(item: line) { Label("Share Key", systemImage: "square.and.arrow.up") }
+            } else {
+                Text("The key is made when you set up your first machine.")
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
             }
-            ShareLink(item: model.publicKeyLine) { Label("Share Key", systemImage: "square.and.arrow.up") }
         } header: {
-            Text("This Device's Key")
+            Text("Herdr Plus Key")
         } footer: {
-            Text("A machine lets this device in when this line is in its ~/.ssh/authorized_keys file. The secret half of the key stays on this device.")
+            Text("Herdr Plus signs in to your machines with this key. It is kept in your iCloud Keychain, so your Mac, iPhone and iPad all use the same one. A machine lets the app in when this line is in its ~/.ssh/authorized_keys file.")
         }
     }
 }
@@ -148,7 +153,7 @@ struct AddMachineScreen: View {
                     TextField("Port", text: $port).multilineTextAlignment(.trailing).keyboardType(.numberPad)
                 }
             } footer: {
-                Text("The machine must have Remote Login (SSH) turned on, and this device must be able to reach it: on the same Wi-Fi, or through a VPN such as Tailscale.")
+                Text(MachineSetup.explanation(for: "the machine") + "\n\nThe machine must have Remote Login (SSH) turned on, and this device must be able to reach it: on the same Wi-Fi, or through a VPN such as Tailscale.")
             }
             Section {
                 LabeledContent("Core Session") {
@@ -195,7 +200,7 @@ struct MachineScreen: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let machineID: String
-    /// True right after the machine was added, when "Done" closes the whole sheet.
+    /// True when the screen is the last one of its sheet, so "Done" closes the sheet.
     var fresh = false
     @State private var draft: MachineConfig?
     @State private var port = ""
@@ -230,7 +235,7 @@ struct MachineScreen: View {
             draft = model.machine(machineID)
             port = String(draft?.port ?? 22)
         }
-        .confirmationDialog("Remove this machine from this device?", isPresented: $removing, titleVisibility: .visible) {
+        .confirmationDialog("Remove this machine from all your devices?", isPresented: $removing, titleVisibility: .visible) {
             Button("Remove Machine", role: .destructive) {
                 model.removeMachine(machineID)
                 dismiss()
@@ -238,27 +243,46 @@ struct MachineScreen: View {
         }
     }
 
-    /// The line that says how the connection stands.
+    /// How the connection stands, with the steps of the setup when one ran.
     private func status(_ machine: MachineConfig) -> some View {
         let phase = model.session(machineID)?.phase ?? .idle
+        let setup = model.setups[machineID] ?? MachineSetup()
+        // A machine that cannot be reached says so, in place of the step that waits for it.
+        let busy: String? = {
+            if model.installingCore.contains(machineID) { return "Installing Herdr Core…" }
+            switch phase {
+            case .connected: return nil
+            case .waiting(.needsLogin, _): return setup.now
+            case .waiting: return nil
+            default: return setup.now ?? "Connecting to \(machine.name)…"
+            }
+        }()
         return Section {
-            HStack(spacing: 12) {
-                if phase == .connecting || model.installingCore.contains(machineID) {
-                    ProgressView()
-                } else {
+            ForEach(setup.done, id: \.self) { step in
+                Label { Text(step) } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(SwiftUI.Color(theme.status.done))
+                }
+            }
+            if let busy, phase != .connected {
+                HStack(spacing: 12) { ProgressView(); Text(busy) }
+            } else if setup.done.isEmpty || phase != .connected {
+                HStack(spacing: 12) {
                     Image(systemName: phase == .connected ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(SwiftUI.Color(phase == .connected ? theme.status.done : theme.status.blocked))
+                    Text(model.statusText(machine))
                 }
-                Text(model.statusText(machine))
             }
-            if case .waiting = phase {
+            if case .waiting = phase, setup.now == nil {
                 Button("Try Again") { model.session(machineID)?.reconnectNow() }
             }
+        } footer: {
+            if fresh || !setup.done.isEmpty || setup.needsPassword { Text(MachineSetup.explanation(for: machine.name)) }
         }
     }
 
-    /// What the person can do about a machine that does not let this device in.
+    /// What the person can do about a machine that does not let the app in.
     @ViewBuilder private func help(_ machine: MachineConfig) -> some View {
+        let setup = model.setups[machineID] ?? MachineSetup()
         if case .waiting(.needsLogin(let text), _) = model.session(machineID)?.phase ?? .idle {
             if text.lowercased().contains("host key") {
                 Section {
@@ -267,30 +291,24 @@ struct MachineScreen: View {
                     Text("A machine shows a new identity after its system was set up again. Trust it only if you know that is what happened.")
                 }
             } else {
-                DeviceKeySection()
                 Section {
-                    SecureField("Password of \(machine.user ?? "the user")", text: $password)
-                    Button {
-                        model.allowKey(on: machineID, password: password)
+                    SecureField("Password of \(machine.endpoint?.user ?? "the user")", text: $password)
+                    Button("Sign In and Add the Key") {
+                        model.signIn(to: machineID, password: password)
                         password = ""
-                    } label: {
-                        if model.keyInstalls[machineID] == .working {
-                            HStack(spacing: 8) { ProgressView(); Text("Signing in…") }
-                        } else {
-                            Text("Sign In and Allow This Device")
-                        }
                     }
-                    .disabled(password.isEmpty || model.keyInstalls[machineID] == .working)
-                    if case .failed(let reason) = model.keyInstalls[machineID] {
+                    .disabled(password.isEmpty || setup.now != nil)
+                    if let reason = setup.error {
                         Label(reason, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(SwiftUI.Color(theme.status.error))
                     }
                 } header: {
-                    Text("Or Sign In Once")
+                    Text("Sign In Once")
                 } footer: {
-                    Text("The app signs in with the password one time and adds this device's key to the machine. The password is not saved.")
+                    Text("Type the password of \(machine.endpoint?.user ?? "your account") on \(machine.name). Herdr Plus uses it one time to add its key, and does not save it.")
                 }
+                AppKeySection()
             }
         }
     }
@@ -299,13 +317,27 @@ struct MachineScreen: View {
     private var details: some View {
         Section("Details") {
             LabeledContent("Name") { field(\.name) }
-            LabeledContent("Address") { optionalField(\.sshHost).keyboardType(.URL) }
+            LabeledContent("Address") {
+                TextField("", text: address).keyboardType(.URL).multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
             LabeledContent("User") { optionalField(\.user) }
             LabeledContent("Port") {
                 TextField("22", text: $port).keyboardType(.numberPad).multilineTextAlignment(.trailing)
             }
             LabeledContent("Core Session") { optionalField(\.session, prompt: "Default") }
         }
+    }
+
+    /// The address the app connects to. A machine added on a Mac can also have the name that
+    /// Mac's SSH settings use for it, which stays as it is.
+    private var address: Binding<String> {
+        Binding(
+            get: { draft?.hostName ?? draft?.sshHost ?? "" },
+            set: { value in
+                if draft?.hostName != nil { draft?.hostName = value } else { draft?.sshHost = value.isEmpty ? nil : value }
+            }
+        )
     }
 
     /// A text field for a required detail.
@@ -327,6 +359,7 @@ struct MachineScreen: View {
         guard var next = draft else { return nil }
         next.name = next.name.trimmingCharacters(in: .whitespaces)
         next.sshHost = next.sshHost?.trimmingCharacters(in: .whitespaces)
+        next.hostName = next.hostName?.trimmingCharacters(in: .whitespaces)
         next.user = next.user?.trimmingCharacters(in: .whitespaces)
         let number = Int(port) ?? 22
         next.port = number == 22 ? nil : number
@@ -336,7 +369,7 @@ struct MachineScreen: View {
     /// True when the person changed a detail and it can be saved.
     private var changed: Bool {
         guard let edited, let saved = model.machine(machineID) else { return false }
-        return edited != saved && !edited.name.isEmpty && !(edited.sshHost ?? "").isEmpty
+        return edited != saved && !edited.name.isEmpty && !(edited.sshHost ?? "").isEmpty && edited.hostName != ""
     }
 
     /// Saves the changed details.

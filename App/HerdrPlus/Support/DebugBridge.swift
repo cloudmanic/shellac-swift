@@ -167,6 +167,32 @@ final class DebugBridge {
             }
             try? (lines + ["landing: \(String(describing: model.sidebarDrop))"]).joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "machine-remove": model.removeMachine(arg)
+        case "machine-add":
+            // `machine-add HOST|NAME|SESSION` adds a machine the way the Add Machine sheet does.
+            let parts = arg.components(separatedBy: "|")
+            model.addMachine(name: parts.count > 1 ? parts[1] : parts[0], sshHost: parts[0], session: parts.count > 2 ? parts[2] : nil)
+        case "machine-sign-in":
+            // `machine-sign-in NAME|PASSWORD` gives the password the setup asked for.
+            let parts = arg.components(separatedBy: "|")
+            if parts.count == 2, let machine = model.machines.first(where: { $0.name == parts[0] }) { model.signIn(to: machine.id, password: parts[1]) }
+        case "sheet-setup":
+            if let machine = model.machines.first(where: { $0.name == arg }) { model.sheet = .machineSetup(machine.id) }
+        case "share-this-mac": model.shareThisMac()
+        case "stop-sharing-this-mac": model.stopSharingThisMac()
+        case "snapshot-setup":
+            // `snapshot-setup NAME|FILE` draws a machine's setup sheet by itself. An empty
+            // name draws the Add Machine form.
+            let parts = arg.components(separatedBy: "|")
+            guard parts.count == 2 else { break }
+            let machine = model.machines.first { $0.name == parts[0] }
+            let sheet = Group { if let machine { MachineSetupSheet(machineID: machine.id) } else { AddMachineSheet() } }
+            let host = NSHostingView(rootView: sheet.environmentObject(model).environment(\.theme, model.theme).background(Color(nsColor: .windowBackgroundColor)))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+            }
         case "snapshot-links":
             // Draws the machine-to-machine section by itself, because it is below the
             // fold of the Settings window.
@@ -352,8 +378,11 @@ final class DebugBridge {
         }
         for machine in model.machines {
             let session = model.session(machine.id)
-            out += "machine \(machine.name) phase=\(String(describing: session?.phase ?? .idle)) terminals=\(session?.terminals.count ?? 0)\n"
+            out += "machine \(machine.name) id=\(machine.id) phase=\(String(describing: session?.phase ?? .idle)) terminals=\(session?.terminals.count ?? 0)\n"
+            if !machine.isLocal { out += "  reach \(machine.endpoint.map { "\($0.user)@\($0.host):\($0.port)" } ?? "-") systemSSH=\(machine.usesSystemSSH == true)\n" }
+            if let setup = model.setups[machine.id] { out += "  setup done=\(setup.done) now=\(setup.now ?? "-") needsPassword=\(setup.needsPassword) error=\(setup.error ?? "-")\n" }
         }
+        out += "sharedSelf=\(model.sharedSelf?.sshHost ?? "-") note=\(model.sharedSelfNote ?? "-") \(model.sharingSummary)\n"
         for project in model.projects {
             out += "project \(project.name)\n"
             for entry in project.spaces.flatMap({ [$0] + $0.worktrees }) {

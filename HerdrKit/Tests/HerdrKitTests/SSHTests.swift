@@ -80,7 +80,7 @@ final class SSHTests: XCTestCase {
     }
 
     /// A login to the test server with the allowed key.
-    private var login: SSHLogin { SSHLogin(host: "127.0.0.1", port: port, user: NSUserName(), identity: identity) }
+    private var login: SSHLogin { SSHLogin(host: "127.0.0.1", port: port, user: NSUserName(), identities: [identity]) }
 
     /// A command runs, and its output, error output and exit code all come back.
     func testCommandRuns() async {
@@ -110,10 +110,19 @@ final class SSHTests: XCTestCase {
     /// A key the machine does not allow is reported as a login problem.
     func testRefusedKey() async {
         var other = login
-        other.identity = SSHIdentity()
+        other.identities = [SSHIdentity()]
         let result = await SSHCommand.run("true", login: other, hostKeys: KnownHosts())
         XCTAssertEqual(result.exitCode, 255)
         guard case .needsLogin = result.failure else { return XCTFail("Got \(result.failure) from: \(result.diagnostics)") }
+    }
+
+    /// When the first key is refused, the next one is offered.
+    func testSecondKeyIsOffered() async {
+        var both = login
+        both.identities = [SSHIdentity(), identity]
+        let result = await SSHCommand.run("echo in", login: both, hostKeys: KnownHosts())
+        XCTAssertEqual(result.exitCode, 0, result.diagnostics)
+        XCTAssertEqual(result.output, "in\n")
     }
 
     /// A machine that shows a different key than the first time is refused.

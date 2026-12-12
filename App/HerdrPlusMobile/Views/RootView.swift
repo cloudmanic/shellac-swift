@@ -43,6 +43,7 @@ struct RootView: View {
                 case .agents: AgentsScreen()
                 case .newSpace(let project): NewSpaceSheet(project: project)
                 case .addMachine: NavigationStack { AddMachineScreen(standsAlone: true) }
+                case .machine(let id): NavigationStack { MachineScreen(machineID: id, fresh: true) }
                 }
             }
             .environmentObject(model)

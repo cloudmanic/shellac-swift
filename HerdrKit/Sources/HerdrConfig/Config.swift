@@ -60,11 +60,15 @@ public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
     /// What the other machines give `ssh` to reach this one, when it is not `sshHost`.
     /// An alias in this Mac's SSH settings often means nothing on another machine.
     public var linkAddress: String?
-    /// The account to sign in as, for a device that signs in by itself. The Mac leaves this
-    /// to its own SSH settings.
+    /// The account to sign in as.
     public var user: String?
     /// The SSH port, when it is not 22.
     public var port: Int?
+    /// The machine's real address, when `sshHost` is a name that only one Mac's SSH settings know.
+    public var hostName: String?
+    /// True when a Mac must reach the machine with its own `ssh` program, because the way
+    /// there goes through another machine.
+    public var usesSystemSSH: Bool?
 
     /// Describes a machine.
     public init(id: String = UUID().uuidString.lowercased(), name: String, sshHost: String?, session: String? = nil) {
@@ -76,6 +80,23 @@ public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
 
     /// True for the Core on this Mac.
     public var isLocal: Bool { sshHost == nil }
+
+    /// Where the app's own SSH code signs in: the address, the account and the port. Nil for
+    /// this Mac, and for a machine whose account is not known yet.
+    public var endpoint: (host: String, user: String, port: Int)? {
+        guard let sshHost else { return nil }
+        // A host can be written the way `ssh` takes it, as `user@host`.
+        let parts = sshHost.split(separator: "@", maxSplits: 1).map(String.init)
+        let host = hostName ?? parts.last ?? sshHost
+        guard let user = user ?? (parts.count == 2 ? parts[0] : nil), !user.isEmpty, !host.isEmpty else { return nil }
+        return (host, user, port ?? 22)
+    }
+
+    /// What makes two entries the same machine, however each device named it.
+    public var identityKey: String {
+        guard let endpoint else { return "host:" + (sshHost ?? "").lowercased() + "/" + (session ?? "") }
+        return "\(endpoint.user)@\(endpoint.host.lowercased()):\(endpoint.port)/\(session ?? "")"
+    }
 }
 
 /// The person's preferences. Unknown or missing keys fall back to defaults so a settings

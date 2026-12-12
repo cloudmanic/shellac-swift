@@ -10,8 +10,8 @@ import Crypto
 import Foundation
 import NIOSSH
 
-/// The key a device signs in with. A phone cannot use the keys or the key agent of a Mac, so
-/// the app makes its own key, and the person allows that key on each machine.
+/// A key the app signs in with. The app cannot use the keys or the key agent of the
+/// computer, so it has a key of its own, and each machine is told to allow that key.
 public struct SSHIdentity: Sendable, Equatable {
     let key: Curve25519.Signing.PrivateKey
 
@@ -52,17 +52,18 @@ public struct SSHLogin: Sendable, Equatable {
     public var host: String
     public var port: Int
     public var user: String
-    /// The device's key. Tried first.
-    public var identity: SSHIdentity?
-    /// A password, tried when the key is refused. Used once, to allow the key.
+    /// The app's keys, tried in this order. There is more than one when two devices each made
+    /// a key before they knew of the other's.
+    public var identities: [SSHIdentity]
+    /// A password, tried when every key is refused. Used once, to allow the key.
     public var password: String?
 
     /// Describes a login.
-    public init(host: String, port: Int = 22, user: String, identity: SSHIdentity? = nil, password: String? = nil) {
+    public init(host: String, port: Int = 22, user: String, identities: [SSHIdentity] = [], password: String? = nil) {
         self.host = host
         self.port = port
         self.user = user
-        self.identity = identity
+        self.identities = identities
         self.password = password
     }
 }

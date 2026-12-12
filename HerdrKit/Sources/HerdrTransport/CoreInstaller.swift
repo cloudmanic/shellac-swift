@@ -69,11 +69,11 @@ public enum CoreInstaller {
         }
     }
 
-    /// Runs the install line on a target and waits for it. Throws the installer's own last
-    /// line when it fails, because that line says what was wrong.
-    public static func install(on target: MachineTarget, timeout: TimeInterval = 300) async throws -> String {
+    /// Runs the install line, or another line, on a target and waits for it. Throws the
+    /// line's own last output when it fails, because that says what was wrong.
+    public static func install(on target: MachineTarget, line: String = installLine, timeout: TimeInterval = 300) async throws -> String {
         let extra = (ProcessInfo.processInfo.environment["HERDR_PLUS_SSH_OPTIONS"] ?? "").split(separator: " ").map(String.init)
-        let (executable, arguments) = command(for: target, extraOptions: extra)
+        let (executable, arguments) = command(for: target, line: line, extraOptions: extra)
         let result = try await run(executable: executable, arguments: arguments, timeout: timeout)
         let lastLine = result.output.split(separator: "\n").last.map(String.init) ?? ""
         guard result.code == 0 else { throw CoreInstallError(lastLine.isEmpty ? "The installer stopped with code \(result.code)." : lastLine) }

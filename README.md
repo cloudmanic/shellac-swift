@@ -11,7 +11,9 @@ scripts/build.sh Release
 open "build/Build/Products/Release/Herdr Plus.app"
 ```
 
-Herdr Core (`hc`) must be installed on this Mac, and on each remote machine.
+The build is signed with the Developer ID certificate and the profile in `signing/`, because
+iCloud works only in an app that Apple's profile covers. `SIGN=0 scripts/build.sh` builds
+without the certificate; that app keeps its key in a file and does not share its machine list.
 
 ### iPhone and iPad
 
@@ -24,8 +26,22 @@ xcodebuild -project HerdrPlus.xcodeproj -scheme HerdrPlusMobile -derivedDataPath
 To send a build to TestFlight, run `scripts/testflight.sh` with `ASC_KEY` (path to the App
 Store Connect `.p8`), `ASC_KEY_ID` and `ASC_ISSUER` set.
 
-The app connects to each machine with SSH code of its own. It makes a key on the device, and
-a machine lets it in when that key is in the machine's `~/.ssh/authorized_keys`.
+## Keys and machines
+
+The Mac, iPhone and iPad apps sign in to each machine with one SSH key of their own. The key
+is kept in the person's iCloud Keychain, so every device holds the same one. A machine lets
+the apps in when the key is in its `~/.ssh/authorized_keys`.
+
+The first time, the app adds the key to the machine. The Mac app signs in with the Mac's own
+`ssh` to do it. When that does not work, and on iPhone and iPad, the app asks for the
+account's password, uses it for that one sign-in, and does not keep it.
+
+The machine list is shared through iCloud too: a machine added, changed or removed on one
+device is the same on the others.
+
+For a test run of a debug build, `HERDR_PLUS_CLOUD_FILE` names a file that stands in for
+iCloud, and `HERDR_PLUS_KEY_FILE` names a file that holds the key. A run with
+`HERDR_PLUS_HOME` set uses neither iCloud nor the keychain.
 
 ## Layout
 

@@ -55,7 +55,7 @@ struct SpacesList: View {
             if !troubled.isEmpty {
                 Section {
                     ForEach(troubled) { machine in
-                        Button { model.sheet = .settings } label: { TroubleRow(machine: machine) }
+                        Button { model.sheet = .machine(machine.id) } label: { TroubleRow(machine: machine) }
                             .listRowBackground(SwiftUI.Color(theme.status.blocked).opacity(0.12))
                     }
                 }

@@ -416,6 +416,8 @@ struct ConnectionBanner: View {
                     Text(working).font(.system(size: theme.metrics.uiFontSize - 1))
                 } else if case .waiting(.coreMissing, _) = session.phase, let machine = model.machine(machineID) {
                     Button("Install Herdr Core") { Task { await model.cores.install(machine, session: session, updating: false) } }
+                } else if case .waiting(.needsLogin, _) = session.phase, model.machine(machineID)?.usesSystemSSH != true {
+                    Button("Open Setup…") { model.sheet = .machineSetup(machineID) }
                 } else if !info.busy {
                     Button("Try Now") { session.reconnectNow() }
                 }
@@ -453,8 +455,16 @@ struct ConnectionText {
         case .waiting(let failure, _):
             switch failure {
             case .needsLogin(let text):
-                title = "\(name) needs a login"
-                detail = "SSH could not log in by itself (\(text)). Run “ssh \(host)” in a terminal once, or add your key to your SSH agent. Herdr Plus never asks for passwords."
+                if machine?.usesSystemSSH == true {
+                    title = "\(name) needs a login"
+                    detail = "SSH could not log in by itself (\(text)). Run “ssh \(host)” in a terminal once, or add your key to your SSH agent."
+                } else if text.lowercased().contains("host key") {
+                    title = "\(name) shows a different identity"
+                    detail = "A machine shows a new identity after its system was set up again. Open the setup to trust it."
+                } else {
+                    title = "\(name) does not know the Herdr Plus key yet"
+                    detail = "Herdr Plus adds its key to the machine one time. Open the setup to finish."
+                }
                 symbol = "key"
             case .coreMissing:
                 title = "Herdr Core is not installed on \(name)"
