@@ -73,6 +73,8 @@ public struct ChatItem: Equatable, Identifiable, Sendable {
         case command(String)
         /// A tool the agent used.
         case tool(ToolCall)
+        /// The agent finished a turn, after working this many seconds.
+        case turnEnd(TimeInterval)
     }
 
     public var id: String

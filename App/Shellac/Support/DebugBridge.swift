@@ -245,6 +245,41 @@ final class DebugBridge {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
             }
+        case "snapshot-chat-parts":
+            // Draws the parts of the chat that only show while an agent works, which a test
+            // cannot make an agent do: the working line, a run of tools with one still
+            // running, the states of the send button, and a full status line.
+            var status = AgentStatus()
+            status.model = "claude-fable-5-2"
+            status.effort = "high"
+            status.branch = "feature/chat-view-redesign"
+            status.contextTokens = 830_000
+            var running = ToolCall(id: "r3", name: "Bash", summary: "Run the Git tests")
+            running.detail = "swift test --filter GitTests"
+            let calls = [ToolCall(id: "r1", name: "Read", summary: "Git/GitDiffView.swift", result: "ok"), ToolCall(id: "r2", name: "Edit", summary: "Git/GitDiffView.swift", result: "ok"), running]
+            let chat = ChatMetrics(theme: model.theme, mac: true, width: 700)
+            let parts = VStack(alignment: .leading, spacing: 14) {
+                ToolGroup(calls: calls)
+                WorkingLine(since: Date().addingTimeInterval(-134))
+                HStack(spacing: 12) {
+                    SendButton(ready: true, working: false, send: {}, stop: {})
+                    SendButton(ready: false, working: true, send: {}, stop: {})
+                    SendButton(ready: false, working: false, send: {}, stop: {})
+                }
+                ChatFooter(status: status, run: { _ in }) { EmptyView() }
+            }
+            .padding(20)
+            .frame(width: 660, alignment: .leading)
+            .background(SwiftUI.Color(model.theme.interface.content))
+            .environment(\.theme, model.theme)
+            .environment(\.chat, chat)
+            let host = NSHostingView(rootView: parts)
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            }
         case "snapshot-sidebar":
             // Draws the sidebar by itself, because its see-through background does not show
             // in a window snapshot.
@@ -310,6 +345,7 @@ final class DebugBridge {
                 NSApp.sendEvent(event)
             }
         case "chat": model.toggleChat()
+        case "chat-open-tools": ChatTesting.openTools = arg == "on"
         case "chat-paste-image":
             // Pastes a picture file into the chat box with a real Command-V key event. The
             // picture goes on a clipboard of the test's own, so the person's clipboard is not touched.

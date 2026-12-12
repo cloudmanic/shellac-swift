@@ -54,6 +54,9 @@ public final class ChatFeed: ObservableObject {
     /// so that opening the view is quick on a slow link.
     nonisolated static let firstReadBytes = 1_500_000
 
+    /// The views that show this feed now.
+    private var watchers: Set<UUID> = []
+
     /// Binds a feed to the machine the agent runs on.
     public init(session: MachineSession) {
         self.session = session
@@ -81,6 +84,19 @@ public final class ChatFeed: ObservableObject {
     public func stop() {
         task?.cancel()
         task = nil
+    }
+
+    /// Starts reading for one view. A pane's view can be made again while the old one is
+    /// still on its way out, and the old one must not stop the reading the new one needs.
+    public func start(for watcher: UUID) {
+        watchers.insert(watcher)
+        start()
+    }
+
+    /// Stops reading once no view shows this feed.
+    public func stop(for watcher: UUID) {
+        watchers.remove(watcher)
+        if watchers.isEmpty { stop() }
     }
 
     /// Forgets what was read, so the next read starts from the end of the file again.

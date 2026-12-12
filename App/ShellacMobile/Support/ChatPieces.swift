@@ -78,8 +78,8 @@ struct ChatPicture: View {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(maxWidth: 280, maxHeight: 240, alignment: .trailing)
-            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
+            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius, style: .continuous).strokeBorder(SwiftUI.Color(theme.interface.border), lineWidth: 0.5))
             .onTapGesture { large = true }
             .accessibilityLabel("Picture")
             .accessibilityAddTraits(.isButton)
@@ -123,26 +123,34 @@ struct RichText: View {
     let text: AttributedString
     let size: Double
     var weight: Font.Weight = .regular
+    /// The room added between lines.
+    var lineSpacing: Double = 3
+    /// The color of the words. Nil is the main text color.
+    var color: HexColor?
 
     var body: some View {
         Text(styled)
-            .lineSpacing(3)
+            .lineSpacing(lineSpacing)
             .tint(SwiftUI.Color(theme.interface.accent))
-            .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+            .foregroundStyle(SwiftUI.Color(color ?? theme.interface.textPrimary))
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The text with a font on each run.
+    /// The text with a font on each run. Code inside a sentence gets its own ink.
     private var styled: AttributedString {
         var out = text
         for run in text.runs {
             let intent = run.inlinePresentationIntent ?? []
             var font: Font = intent.contains(.code)
-                ? .system(size: size - 1, weight: weight, design: .monospaced)
-                : .system(size: size, weight: intent.contains(.stronglyEmphasized) ? .semibold : weight)
+                ? .system(size: (size * 0.9).rounded(), weight: weight, design: .monospaced)
+                : .system(size: size, weight: intent.contains(.stronglyEmphasized) && weight == .regular ? .semibold : weight)
             if intent.contains(.emphasized) { font = font.italic() }
             out[run.range].font = font
-            if intent.contains(.strikethrough) { out[run.range].strikethroughStyle = .single }
+            if intent.contains(.code), run.link == nil { out[run.range].foregroundColor = SwiftUI.Color(theme.codeInk) }
+            if intent.contains(.strikethrough) {
+                out[run.range].strikethroughStyle = .single
+                out[run.range].foregroundColor = SwiftUI.Color(theme.interface.textSecondary)
+            }
         }
         return out
     }

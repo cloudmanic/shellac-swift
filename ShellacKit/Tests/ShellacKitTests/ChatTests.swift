@@ -311,3 +311,126 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(AgentStatus.name(forModel: "claude-haiku-5-5"), "Haiku 5.5")
     }
 }
+
+/// The reader of the Markdown that agents write.
+final class MarkdownDocumentTests: XCTestCase {
+    /// Makes a bullet item with one paragraph.
+    private func bullet(_ text: String) -> MarkdownListItem { MarkdownListItem(marker: .bullet, blocks: [.paragraph(text)]) }
+
+    /// Paragraphs, headings, a bold line as a label, and a rule.
+    func testBlocks() {
+        let nodes = MarkdownDocument.parse("Done.\n\n## Result ##\n\n**Mobile**\n\nTwo lines\nof text.\n\n---\n\n**Not** a label")
+        XCTAssertEqual(nodes, [
+            .paragraph("Done."), .heading("Result", level: 2), .label("Mobile"), .paragraph("Two lines\nof text."), .rule, .paragraph("**Not** a label"),
+        ])
+    }
+
+    /// A label right over its list, with no blank line between them.
+    func testLabelOverList() {
+        let nodes = MarkdownDocument.parse("**Mobile**\n- One icon.\n- A long item\nthat wraps by hand.\n\n**Desktop:**\n- Nothing.")
+        XCTAssertEqual(nodes, [
+            .label("Mobile"), .list([bullet("One icon."), bullet("A long item\nthat wraps by hand.")]),
+            .label("Desktop:"), .list([bullet("Nothing.")]),
+        ])
+    }
+
+    /// Lists inside lists, numbers, tasks, and items with blank lines between them.
+    func testLists() {
+        let nodes = MarkdownDocument.parse("1. First\n   - inner a\n   - inner b\n2. Second\n\n3) Third\n\n- [ ] open\n- [x] done\n* plain")
+        XCTAssertEqual(nodes, [
+            .list([
+                MarkdownListItem(marker: .number(1), blocks: [.paragraph("First"), .list([bullet("inner a"), bullet("inner b")])]),
+                MarkdownListItem(marker: .number(2), blocks: [.paragraph("Second")]),
+                MarkdownListItem(marker: .number(3), blocks: [.paragraph("Third")]),
+            ]),
+            .list([
+                MarkdownListItem(marker: .task(false), blocks: [.paragraph("open")]),
+                MarkdownListItem(marker: .task(true), blocks: [.paragraph("done")]),
+                bullet("plain"),
+            ]),
+        ])
+    }
+
+    /// A nested list with two spaces of indent, and an item that holds a paragraph and a code block.
+    func testListBodies() {
+        let nodes = MarkdownDocument.parse("- Top\n  - Child\n    - Grandchild\n- Run this:\n\n  ```sh\n  - not a list\n  make\n  ```\n\n  Then wait.\n\nAfter.")
+        XCTAssertEqual(nodes, [
+            .list([
+                MarkdownListItem(marker: .bullet, blocks: [.paragraph("Top"), .list([
+                    MarkdownListItem(marker: .bullet, blocks: [.paragraph("Child"), .list([bullet("Grandchild")])]),
+                ])]),
+                MarkdownListItem(marker: .bullet, blocks: [.paragraph("Run this:"), .code("- not a list\nmake", language: "sh"), .paragraph("Then wait.")]),
+            ]),
+            .paragraph("After."),
+        ])
+    }
+
+    /// Code blocks keep their text as it is, also when the answer stops inside one.
+    func testCode() {
+        XCTAssertEqual(MarkdownDocument.parse("```swift\nlet a = 1\n\n# not a heading\n```\ntext"), [.code("let a = 1\n\n# not a heading", language: "swift"), .paragraph("text")])
+        XCTAssertEqual(MarkdownDocument.parse("Look:\n```\nhalf"), [.paragraph("Look:"), .code("half", language: nil)])
+        XCTAssertEqual(MarkdownDocument.parse("```inline``` stays text"), [.paragraph("```inline``` stays text")])
+    }
+
+    /// Quotes hold blocks, and a table is still read as a table.
+    func testQuoteAndTable() {
+        XCTAssertEqual(MarkdownDocument.parse("> Note\n> - one\n> - two\n\nEnd"), [.quote([.paragraph("Note"), .list([bullet("one"), bullet("two")])]), .paragraph("End")])
+        let nodes = MarkdownDocument.parse("| A | B |\n|---|---|\n| 1 | 2 |")
+        guard case .table(let table)? = nodes.first else { return XCTFail("no table") }
+        XCTAssertEqual(table.rows, [["1", "2"]])
+    }
+
+    /// Text that only looks like a list stays a paragraph.
+    func testNotLists() {
+        XCTAssertEqual(MarkdownDocument.parse("*bold start* of a line\n1.5 is a number\n-dash"), [.paragraph("*bold start* of a line\n1.5 is a number\n-dash")])
+    }
+}
+
+/// The rows of the chat view and the words for a run of tools.
+final class ChatRowsTests: XCTestCase {
+    /// Makes a tool entry.
+    private func tool(_ id: String, _ name: String, _ summary: String = "", failed: Bool = false) -> ChatItem {
+        ChatItem(id: id, kind: .tool(ToolCall(id: id, name: name, summary: summary, result: "", failed: failed)))
+    }
+
+    /// Tools with no words between them make one row; words start a new row.
+    func testRows() {
+        let rows = ChatEntry.rows(from: [
+            ChatItem(id: "u", kind: .user("hi")), tool("a", "Read", "a.swift"), tool("b", "Bash"),
+            ChatItem(id: "t", kind: .assistant("ok")), tool("c", "Edit", "a.swift"), ChatItem(id: "e", kind: .turnEnd(61)),
+        ])
+        XCTAssertEqual(rows.map(\.id), ["u", "a", "t", "c", "e"])
+        guard case .tools(let first) = rows[1].kind, case .tools(let second) = rows[3].kind else { return XCTFail("no tool rows") }
+        XCTAssertEqual(first.map(\.id), ["a", "b"])
+        XCTAssertEqual(second.map(\.id), ["c"])
+        XCTAssertEqual(rows.map(\.isAgent), [false, true, true, true, true])
+    }
+
+    /// The sentence counts each file once and names at most three kinds of work.
+    func testSentence() {
+        let calls = [tool("1", "Read", "a"), tool("2", "Read", "a"), tool("3", "Read", "b"), tool("4", "Edit", "a"), tool("5", "Bash", failed: true), tool("6", "Bash"), tool("7", "Grep"), tool("8", "WebSearch")]
+            .compactMap { item -> ToolCall? in if case .tool(let call) = item.kind { return call } else { return nil } }
+        XCTAssertEqual(ToolSummary.sentence(for: calls), "Read 2 files, edited 1 file, ran 2 commands, and 2 more")
+        XCTAssertEqual(ToolSummary.failures(in: calls), 1)
+        XCTAssertEqual(ToolSummary.sentence(for: Array(calls[6...])), "Ran 1 search, searched the web")
+    }
+
+    /// Times read the way a person says them.
+    func testDuration() {
+        XCTAssertEqual(ToolSummary.duration(41.2), "41s")
+        XCTAssertEqual(ToolSummary.duration(747), "12m 27s")
+        XCTAssertEqual(ToolSummary.duration(3840), "1h 4m")
+    }
+
+    /// The agent's end-of-turn record becomes an entry, and a side conversation's does not.
+    func testTurnEnd() {
+        var reader = ClaudeTranscript()
+        reader.ingest(text: """
+        {"parentUuid":"p","isSidechain":false,"type":"system","subtype":"turn_duration","durationMs":59515,"timestamp":"2026-12-11T06:34:32.522Z","uuid":"d1"}
+        {"parentUuid":"p","isSidechain":true,"type":"system","subtype":"turn_duration","durationMs":10,"timestamp":"2026-12-11T06:34:33.000Z","uuid":"d2"}
+        {"parentUuid":"p","isSidechain":false,"type":"system","subtype":"other","uuid":"d3"}
+        """)
+        XCTAssertEqual(reader.items.map(\.kind), [.turnEnd(59.515)])
+        XCTAssertNotNil(reader.items.first?.time)
+    }
+}

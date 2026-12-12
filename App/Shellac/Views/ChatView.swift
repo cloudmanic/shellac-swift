@@ -83,11 +83,15 @@ struct ChatPaneView: View {
     @State private var pending: [PendingMessage] = []
     @State private var attachError: String?
     @State private var pasteMonitor: Any?
+    /// The width of the pane, which decides the margins of the conversation.
+    @State private var width: CGFloat = 700
+    /// This view's name at the conversation reader, which reads while any view shows it.
+    @State private var watcher = UUID()
     @FocusState private var composing: Bool
 
-    /// The widest the conversation gets. The full pane by default; a person can choose a
-    /// narrow column in the middle, which keeps lines short in a wide pane.
-    private var column: CGFloat { model.settings.chatFullWidth ? .infinity : 780 }
+    /// The sizes of the chat for this pane. The conversation is a column in the middle
+    /// unless the person chose the full width.
+    private var chat: ChatMetrics { ChatMetrics(theme: theme, mac: true, width: width, fullWidth: model.settings.chatFullWidth) }
 
     var body: some View {
         let pid = model.claudeProcess(in: terminal)
@@ -95,13 +99,15 @@ struct ChatPaneView: View {
             if pid == nil && feed.items.isEmpty {
                 notAnAgent
             } else {
-                conversation
+                ChatStream(items: feed.items, pending: pending, loading: feed.phase == .loading, working: terminal.agentState == .working)
                 if terminal.agentState == .blocked { blockedBanner }
                 composer
             }
         }
         .background(SwiftUI.Color(theme.interface.content))
         .font(.system(size: theme.metrics.uiFontSize))
+        .environment(\.chat, chat)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.openURL, OpenURLAction { url in
             model.openLink(url)
             return .handled
@@ -120,7 +126,7 @@ struct ChatPaneView: View {
         .onChange(of: terminal.agentState) { _, state in feed.interval = state == .working ? 0.5 : 1.0 }
         .onChange(of: feed.items.count) { _, _ in settlePending() }
         .onDisappear {
-            feed.stop()
+            feed.stop(for: watcher)
             if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
             pasteMonitor = nil
         }
@@ -158,7 +164,7 @@ struct ChatPaneView: View {
         guard let pid else { return }
         feed.follow(pid: pid)
         feed.interval = terminal.agentState == .working ? 0.5 : 1.0
-        feed.start()
+        feed.start(for: watcher)
     }
 
     /// True when nothing the person chose holds the keyboard: it is with the window itself
@@ -187,45 +193,6 @@ struct ChatPaneView: View {
         }
     }
 
-    /// The messages, kept at the bottom as new ones arrive.
-    private var conversation: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                if feed.phase == .loading {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the conversation…") }
-                        .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                } else if feed.items.isEmpty && pending.isEmpty {
-                    Text("No messages yet. Type below to start.")
-                        .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                }
-                ForEach(feed.items) { item in ChatRow(item: item) }
-                ForEach(pending) { message in
-                    VStack(alignment: .trailing, spacing: 4) {
-                        ForEach(message.attachments) { attachment in
-                            ChatPicture(image: attachment.image).opacity(message.error == nil ? 0.55 : 1)
-                        }
-                        if !message.text.isEmpty { UserBubble(text: message.text).opacity(message.error == nil ? 0.55 : 1) }
-                        if let error = message.error {
-                            Label(error, systemImage: "exclamationmark.triangle.fill")
-                                .font(.system(size: theme.metrics.uiFontSize - 1))
-                                .foregroundStyle(SwiftUI.Color(theme.status.error))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                if terminal.agentState == .working {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Working…") }
-                        .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                }
-            }
-            .frame(maxWidth: column, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
-        }
-        .defaultScrollAnchor(.bottom)
-    }
-
     /// Shown when the agent asks a question that only its terminal can answer.
     private var blockedBanner: some View {
         HStack(spacing: 10) {
@@ -237,59 +204,60 @@ struct ChatPaneView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .frame(maxWidth: column)
-        .background(SwiftUI.Color(theme.status.blocked).opacity(0.12), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
-        .padding(.horizontal, 18)
+        .frame(maxWidth: chat.column)
+        .background(SwiftUI.Color(theme.status.blocked).opacity(0.12), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius, style: .continuous))
+        .padding(.horizontal, chat.margin)
         .padding(.bottom, 8)
     }
 
-    /// The box the person types in, with the pictures waiting to be sent above it. Return
-    /// sends; Option-Return starts a new line.
+    /// The box the person types in: one rounded shape that holds the waiting pictures, the
+    /// button that adds a picture, the text and the send button. Return sends; Option-Return
+    /// starts a new line.
     private var composer: some View {
         let ready = !input.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !input.attachments.isEmpty
-        return VStack(alignment: .leading, spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(alignment: .leading, spacing: chat.u(0.4)) {
             if let attachError {
                 Label(attachError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: theme.metrics.uiFontSize - 1))
+                    .font(.system(size: chat.smallSize))
                     .foregroundStyle(SwiftUI.Color(theme.status.error))
+                    .padding(.leading, 4)
             }
-            if !input.attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(input.attachments) { attachment in attachmentChip(attachment) }
+            VStack(alignment: .leading, spacing: 0) {
+                if !input.attachments.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(input.attachments) { attachment in attachmentChip(attachment) }
+                        }
+                        .padding([.top, .horizontal], 10)
+                        .padding(.bottom, 2)
                     }
-                    .padding(.top, 6)
-                    .padding(.trailing, 6)
                 }
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message Claude Code", text: $input.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...10)
-                    .focused($composing)
-                    .onSubmit(send)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(SwiftUI.Color(theme.interface.elevated), in: RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
-                    .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
-                if terminal.agentState == .working {
-                    Button {
-                        model.interruptAgent(machineID: ref.machineID, paneID: paneID)
-                    } label: {
-                        Image(systemName: "stop.circle.fill").font(.system(size: 24))
+                HStack(alignment: .bottom, spacing: 0) {
+                    Button(action: pickPictures) {
+                        Image(systemName: "plus")
+                            .font(.system(size: chat.u(0.95), weight: .medium))
+                            .frame(width: 34, height: 36)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                    .help("Stop")
+                    .help("Add a Picture")
+                    TextField("Message Claude Code", text: $input.draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: chat.b))
+                        .lineLimit(1...10)
+                        .focused($composing)
+                        .onSubmit(send)
+                        .padding(.vertical, (36 - chat.lineHeight) / 2)
+                    SendButton(ready: ready, working: terminal.agentState == .working, send: send) {
+                        model.interruptAgent(machineID: ref.machineID, paneID: paneID)
+                    }
+                    .padding(5)
                 }
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 24))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(SwiftUI.Color(ready ? theme.interface.accent : theme.interface.textTertiary))
-                .disabled(!ready)
-                .help("Send")
             }
+            .background(SwiftUI.Color(theme.interface.elevated), in: shape)
+            .overlay(shape.strokeBorder(SwiftUI.Color(theme.interface.border), lineWidth: 0.5))
             .overlay(alignment: .topLeading) {
                 if input.isOpen {
                     SlashMenu(composer: input, pick: accept)
@@ -297,76 +265,28 @@ struct ChatPaneView: View {
                         .offset(y: -(SlashMenu.height(rows: input.suggestions.count) + 8))
                 }
             }
-            statusLine
+            if feed.status.modelName != nil || feed.status.branch != nil {
+                ChatFooter(status: feed.status, run: { run(command: $0) }) { EmptyView() }
+                    .padding(.horizontal, 10)
+            }
         }
-        .frame(maxWidth: column)
-        .padding(.horizontal, 18)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .frame(maxWidth: chat.column)
+        .padding(.horizontal, chat.margin)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
     }
 
-    /// The line under the message box: the agent's model and effort, which open a menu to
-    /// change them, then the git branch and how full the context is.
-    @ViewBuilder private var statusLine: some View {
-        let status = feed.status
-        if status.modelName != nil || status.branch != nil {
-            HStack(spacing: 14) {
-                if let name = status.modelName {
-                    Menu {
-                        ForEach(["fable", "opus", "sonnet", "haiku", "default"], id: \.self) { choice in
-                            Button(choice.prefix(1).uppercased() + choice.dropFirst()) { run(command: "/model \(choice)") }
-                        }
-                    } label: {
-                        statusLabel(name, symbol: "cpu", menu: true)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Change the model")
-                }
-                if let effort = status.effort {
-                    Menu {
-                        ForEach(AgentStatus.efforts, id: \.self) { level in
-                            Button { run(command: "/effort \(level)") } label: {
-                                if level == effort { Label(level, systemImage: "checkmark") } else { Text(level) }
-                            }
-                        }
-                    } label: {
-                        statusLabel("\(effort) effort", symbol: "gauge.with.dots.needle.50percent", menu: true)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Change the effort")
-                }
-                if let branch = status.branch {
-                    statusLabel(branch, symbol: "arrow.triangle.branch", menu: false)
-                        .help("The git branch the agent works on")
-                }
-                if let percent = status.contextPercent, let tokens = status.contextTokens {
-                    statusLabel("\(percent)% context", symbol: "circle.dotted", menu: false)
-                        .foregroundStyle(SwiftUI.Color(percent >= 80 ? theme.status.blocked : theme.interface.textTertiary))
-                        .help("\(tokens.formatted()) of \(status.contextWindow.formatted()) tokens")
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: theme.metrics.uiFontSize - 2))
-            .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
-            .padding(.horizontal, 4)
+    /// Lets the person choose picture files to send.
+    private func pickPictures() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Add"
+        panel.begin { answer in
+            guard answer == .OK else { return }
+            attach(panel.urls.compactMap(ChatAttachment.fromFile))
         }
-    }
-
-    /// One entry of the status line. An entry that opens a menu gets a small arrow.
-    private func statusLabel(_ text: String, symbol: String, menu: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: theme.metrics.uiFontSize - 3))
-            Text(text).lineLimit(1)
-            if menu { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }
-        }
-        .contentShape(Rectangle())
     }
 
     /// One waiting picture, with a button to take it out again.
@@ -374,9 +294,9 @@ struct ChatPaneView: View {
         Image(nsImage: attachment.image)
             .resizable()
             .aspectRatio(contentMode: .fill)
-            .frame(width: 64, height: 64)
-            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2))
-            .overlay(RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2).stroke(SwiftUI.Color(theme.interface.border)))
+            .frame(width: 56, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(SwiftUI.Color(theme.interface.border), lineWidth: 0.5))
             .contentShape(Rectangle())
             .onTapGesture { model.preview(attachment.image, name: attachment.name) }
             .help("Click to see it larger")
@@ -613,8 +533,8 @@ struct ChatPicture: View {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(maxWidth: 340, maxHeight: 260, alignment: .trailing)
-            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius).stroke(SwiftUI.Color(theme.interface.border)))
+            .clipShape(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: theme.metrics.cornerRadius, style: .continuous).strokeBorder(SwiftUI.Color(theme.interface.border), lineWidth: 0.5))
             .onTapGesture(perform: open)
             .help("Click to see it larger")
             .accessibilityLabel("Picture")
@@ -633,6 +553,10 @@ struct RichText: NSViewRepresentable {
     let text: AttributedString
     let size: Double
     var weight: NSFont.Weight = .regular
+    /// The room added between lines.
+    var lineSpacing: Double = 3
+    /// The color of the words. Nil is the main text color.
+    var color: HexColor?
 
     /// Passes link clicks to the app.
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -696,16 +620,21 @@ struct RichText: NSViewRepresentable {
     private func styledText() -> NSAttributedString {
         let out = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
-        let color = NSColor(SwiftUI.Color(theme.interface.textPrimary))
+        paragraph.lineSpacing = lineSpacing
+        let ink = NSColor(SwiftUI.Color(color ?? theme.interface.textPrimary))
+        let codeInk = NSColor(SwiftUI.Color(theme.codeInk))
+        let faint = NSColor(SwiftUI.Color(theme.interface.textSecondary))
         for run in text.runs {
             let intent = run.inlinePresentationIntent ?? []
             var font = intent.contains(.code)
-                ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: weight)
-                : NSFont.systemFont(ofSize: size, weight: intent.contains(.stronglyEmphasized) ? .semibold : weight)
+                ? NSFont.monospacedSystemFont(ofSize: (size * 0.9).rounded(), weight: weight)
+                : NSFont.systemFont(ofSize: size, weight: intent.contains(.stronglyEmphasized) && weight == .regular ? .semibold : weight)
             if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
-            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: intent.contains(.code) ? codeInk : ink, .paragraphStyle: paragraph]
+            if intent.contains(.strikethrough) {
+                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                attributes[.foregroundColor] = faint
+            }
             if let link = run.link { attributes[.link] = link }
             out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
         }

@@ -60,8 +60,9 @@ public struct ClaudeTranscript: TranscriptReader {
     /// Reads one record. Records from helper agents and records the program wrote for itself
     /// are left out, because the person did not say them and the agent did not say them to the person.
     private mutating func ingest(_ record: JSONValue) {
-        guard let type = record["type"]?.stringValue, type == "user" || type == "assistant" else { return }
         if record["isSidechain"]?.boolValue == true { return }
+        if record["type"]?.stringValue == "system" { return ingestTurnEnd(record) }
+        guard let type = record["type"]?.stringValue, type == "user" || type == "assistant" else { return }
         guard let uuid = record["uuid"]?.stringValue, let message = record["message"] else { return }
         guard seen.insert(uuid).inserted else { return }
         readStatus(record, type: type, message: message)
@@ -113,6 +114,13 @@ public struct ClaudeTranscript: TranscriptReader {
                 continue
             }
         }
+    }
+
+    /// Adds the line that ends a turn. The agent writes how long the turn took once it stops.
+    private mutating func ingestTurnEnd(_ record: JSONValue) {
+        guard record["subtype"]?.stringValue == "turn_duration", let uuid = record["uuid"]?.stringValue,
+              let spent = record["durationMs"]?.intValue, seen.insert(uuid).inserted else { return }
+        items.append(ChatItem(id: uuid, kind: .turnEnd(Double(spent) / 1000), time: record["timestamp"]?.stringValue.flatMap(Self.parseTime)))
     }
 
     /// Adds something the person typed. The program wraps slash commands and its own notes in

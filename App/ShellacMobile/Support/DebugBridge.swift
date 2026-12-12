@@ -100,6 +100,7 @@ final class DebugBridge {
             }
         case "chat":
             if let current { model.setChat(rest == "on", machineID: current.ref.machineID, paneID: current.pane) }
+        case "chat-open-tools": ChatTesting.openTools = rest == "on"
         case "chat-draft":
             if let current { model.chatComposer(machineID: current.ref.machineID, paneID: current.pane).draft = rest }
         case "chat-send":
