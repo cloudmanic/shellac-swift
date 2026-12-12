@@ -257,7 +257,7 @@ struct TabItemView: View {
                     model.renameTab(tab.id, in: ref, to: name)
                 })
             }
-            Button("Close Tab") { model.closeTab(tab.id, in: ref) }
+            Button("Close Tab") { model.confirmCloseTab(tab.id, in: ref) }
         }
         .help(index < 9 ? "\(tab.name)  ⌘\(index + 1)" : tab.name)
         .accessibilityElement(children: .combine)
@@ -267,7 +267,7 @@ struct TabItemView: View {
     /// The button that closes the tab.
     private var close: some View {
         Button {
-            model.closeTab(tab.id, in: ref)
+            model.confirmCloseTab(tab.id, in: ref)
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 8, weight: .bold))
@@ -358,11 +358,10 @@ struct TabBarView: View {
                 .fixedSize()
                 .help("Show All Panes  ⇧⌘↩")
             }
-            // The switch acts on the focused pane, so it sits with the other pane buttons.
-            IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: model.focusedPaneIsChat ? "Show Terminal  ⌘/" : "Show Chat  ⌘/") { model.toggleChat() }
             IconButton(symbol: "plus", help: "New Tab  ⌘T") { model.addTab(to: ref) }
             IconButton(symbol: "rectangle.split.2x1", help: "Split Right  ⌘D") { model.splitFocusedPane(axis: .horizontal) }
             IconButton(symbol: "rectangle.split.1x2", help: "Split Down  ⇧⌘D") { model.splitFocusedPane(axis: .vertical) }
+            IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: model.focusedPaneIsChat ? "Show Terminal  ⌘/" : "Show Chat  ⌘/") { model.toggleChat() }
                 .padding(.trailing, 8)
         }
         .frame(height: theme.metrics.tabBarHeight)

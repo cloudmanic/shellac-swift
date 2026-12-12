@@ -892,6 +892,17 @@ final class AppModel: ObservableObject {
         stores[ref.machineID]?.mutate { $0.updateTab(space: ref.spaceID, tab: tabID) { $0.name = name } }
     }
 
+    /// Asks before closing a tab, because its terminals are ended and that cannot be undone.
+    func confirmCloseTab(_ tabID: String, in ref: SpaceRef) {
+        guard let tab = space(ref)?.tabs.first(where: { $0.id == tabID }) else { return }
+        let count = tab.root.paneIDs.count
+        confirm = ConfirmPrompt(
+            title: "Close “\(tab.name)”?",
+            message: count == 1 ? "Its terminal will be closed." : "Its \(count) terminals will be closed.",
+            confirm: "Close Tab"
+        ) { [weak self] in self?.closeTab(tabID, in: ref) }
+    }
+
     /// Closes a tab and ends its terminals. A space always keeps at least one tab.
     func closeTab(_ tabID: String, in ref: SpaceRef) {
         guard let space = space(ref), let tab = space.tabs.first(where: { $0.id == tabID }) else { return }

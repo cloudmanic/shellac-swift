@@ -92,8 +92,6 @@ struct ChatPaneView: View {
     var body: some View {
         let pid = model.claudeProcess(in: terminal)
         VStack(spacing: 0) {
-            header
-            Divider().overlay(SwiftUI.Color(theme.interface.divider))
             if pid == nil && feed.items.isEmpty {
                 notAnAgent
             } else {
@@ -163,37 +161,6 @@ struct ChatPaneView: View {
                 guard let view = boxes.first(where: { $0.string == input.draft }), view.selectedRange().length == view.string.utf16.count else { return }
                 view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
             }
-        }
-    }
-
-    /// The bar over the conversation: what this is, its state, and the way back.
-    private var header: some View {
-        HStack(spacing: 8) {
-            StatusDot(state: terminal.agentState, size: 7)
-            Text("Claude Code").fontWeight(.medium)
-            Text(stateWord).foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-            Spacer()
-            Button {
-                model.setChat(false, machineID: ref.machineID, paneID: paneID)
-            } label: {
-                Label("Terminal", systemImage: "terminal")
-            }
-            .buttonStyle(.borderless)
-            .help("Show Terminal  ⌘/")
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 34)
-        .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
-    }
-
-    /// The agent's state in a word a person would use.
-    private var stateWord: String {
-        switch terminal.agentState {
-        case .working: return "Working"
-        case .blocked: return "Needs you"
-        case .done: return "Done"
-        case .error: return "Error"
-        default: return "Idle"
         }
     }
 

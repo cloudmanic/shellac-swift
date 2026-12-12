@@ -96,7 +96,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("w")
                 .disabled(model.selection == nil)
             Button("Close Tab") {
-                if let ref = model.selection, let tab = model.selectedTab(in: ref) { model.closeTab(tab.id, in: ref) }
+                if let ref = model.selection, let tab = model.selectedTab(in: ref) { model.confirmCloseTab(tab.id, in: ref) }
             }
             .keyboardShortcut("w", modifiers: [.command, .shift])
             .disabled(model.selection == nil)
