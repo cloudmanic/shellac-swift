@@ -152,7 +152,7 @@ struct NewSpaceSheet: View {
         let ready = !name.trimmingCharacters(in: .whitespaces).isEmpty && !folder.isEmpty && model.session(machineID)?.phase == .connected
         SheetFrame(
             title: "New Space",
-            subtitle: project.map { "This space goes in the \($0) project. A space holds the tabs and terminals for one piece of work, usually one repository." }
+            subtitle: project.map { "This space goes in the \($0) project\(machineGiven ? " on \(model.machine(machineID)?.name ?? "")" : ""). A space holds the tabs and terminals for one piece of work, usually one repository." }
                 ?? "A space holds the tabs and terminals for one piece of work, usually one repository.",
             confirm: "Create", canConfirm: ready, working: working, error: error, onConfirm: create
         ) {
