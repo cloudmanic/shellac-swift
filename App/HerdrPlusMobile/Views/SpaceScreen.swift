@@ -34,6 +34,7 @@ struct SpaceScreen: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if width == .compact { AgentsButton() }
                 if let tab, let pane = model.focusedPane(in: tab) {
+                    if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
                     chatSwitch(pane)
                     actions(tab: tab, pane: pane)
                 }
@@ -65,9 +66,27 @@ struct SpaceScreen: View {
         if width == .compact {
             if ids.count > 1 { PanePicker(ref: ref, tab: tab, focused: focused) }
             PaneView(machineID: ref.machineID, paneID: focused, marked: false).id(focused)
+        } else if let zoomed = model.zoomedPane(in: tab) {
+            PaneView(machineID: ref.machineID, paneID: zoomed, marked: false).id(zoomed)
         } else {
             PaneTree(node: tab.root, machineID: ref.machineID, focused: focused, several: ids.count > 1)
         }
+    }
+
+    /// True when a zoom has something to do: the screen shows the tab's splits, and the tab
+    /// has more than one pane. A narrow screen shows one pane at a time already.
+    private func canZoom(_ tab: LayoutTab) -> Bool {
+        width != .compact && tab.root.paneIDs.count > 1
+    }
+
+    /// The button that makes the pane the person works in fill the tab, and puts the other
+    /// panes back.
+    private func zoomSwitch(tab: LayoutTab, pane: String) -> some View {
+        let zoomed = model.zoomedPane(in: tab) != nil
+        return Button { model.toggleZoom(pane, in: tab) } label: {
+            Image(systemName: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        .accessibilityLabel(zoomed ? "Show All Panes" : "Zoom Pane")
     }
 
     /// The switch between the terminal and the chat view of the pane the person works in.
@@ -86,6 +105,12 @@ struct SpaceScreen: View {
                 Button("New Tab", systemImage: "plus") { model.addTab(to: ref) }
                 Button("Split Right", systemImage: "rectangle.split.2x1") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .horizontal) }
                 Button("Split Down", systemImage: "rectangle.split.1x2") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .vertical) }
+                if canZoom(tab) {
+                    let zoomed = model.zoomedPane(in: tab) != nil
+                    Button(zoomed ? "Show All Panes" : "Zoom Pane", systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                        model.toggleZoom(pane, in: tab)
+                    }
+                }
             }
             Section {
                 Button("Rename Tab", systemImage: "pencil") {

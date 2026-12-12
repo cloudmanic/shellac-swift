@@ -123,6 +123,8 @@ final class DebugBridge {
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).focus() }
         case "theme":
             model.settings.themeMode = rest
+        case "zoom":
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) { model.toggleZoom(pane, in: tab) }
         case "dump":
             dump()
         default:

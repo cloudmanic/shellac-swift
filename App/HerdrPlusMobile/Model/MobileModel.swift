@@ -96,6 +96,9 @@ final class MobileModel: ObservableObject {
     @Published var git: [String: GitStatus] = [:]
     /// The machines that get Herdr Core installed right now.
     @Published private(set) var installingCore: Set<String> = []
+    /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a way to
+    /// look closer for a moment.
+    @Published var zoomedPanes: [String: String] = [:]
     /// The one-time work to let the app's key into a machine, for the machines where it runs
     /// or ran in this session.
     @Published private(set) var setups: [String: MachineSetup] = [:]
@@ -369,6 +372,23 @@ final class MobileModel: ObservableObject {
         let panes = tab.root.paneIDs
         if let chosen = state.focusedPanes[tab.id], panes.contains(chosen) { return chosen }
         return panes.first
+    }
+
+    /// The pane that fills the tab, if one is zoomed. A zoom holds only while its pane is the
+    /// one the person works in, and the tab has other panes to hide.
+    func zoomedPane(in tab: LayoutTab) -> String? {
+        guard let zoomed = zoomedPanes[tab.id], tab.root.paneIDs.count > 1, focusedPane(in: tab) == zoomed else { return nil }
+        return zoomed
+    }
+
+    /// Makes a pane fill its tab, or puts all the panes back.
+    func toggleZoom(_ paneID: String, in tab: LayoutTab) {
+        if zoomedPane(in: tab) == paneID {
+            zoomedPanes[tab.id] = nil
+        } else {
+            state.focusedPanes[tab.id] = paneID
+            zoomedPanes[tab.id] = paneID
+        }
     }
 
     /// The live terminal shown in a pane.
@@ -667,6 +687,8 @@ final class MobileModel: ObservableObject {
             doc.updateTab(space: space.id, tab: tab.id) { $0.root = $0.root.splitting(pane: target, axis: axis, newPane: pane) }
         }
         state.focusedPanes[tab.id] = pane.id
+        // The new pane must be seen, so a zoom ends here.
+        zoomedPanes[tab.id] = nil
         startTerminal(machineID: machineID, spaceID: space.id, tabID: tab.id, paneID: pane.id, cwd: cwd)
     }
 

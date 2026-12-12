@@ -42,6 +42,8 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     let machineID: String
     let paneID: String
     let view: PaneTerminalView
+    /// The newest place on screen that was made for this terminal.
+    weak var host: UIView?
     private weak var model: MobileModel?
     private var stream: TerminalStream?
     private var attachedAddress: String?
@@ -346,15 +348,17 @@ struct TerminalSurface: UIViewRepresentable {
         }
     }
 
-    /// Builds the host with the terminal view inside.
+    /// Builds the host with the terminal view inside. The newest host owns the terminal view.
     func makeUIView(context: Context) -> Host {
         let host = Host()
+        controller.host = host
         host.embed(controller.view)
         return host
     }
 
-    /// Keeps the terminal view in the newest host made for the pane.
+    /// Keeps the terminal view in its host. An older host of the same pane can still get an
+    /// update while it leaves the screen, and must not take the terminal view back.
     func updateUIView(_ host: Host, context: Context) {
-        host.embed(controller.view)
+        if controller.host === host { host.embed(controller.view) }
     }
 }
