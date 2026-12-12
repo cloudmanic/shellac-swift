@@ -1240,12 +1240,15 @@ final class AppModel: ObservableObject {
             for terminal in session.terminals.values where terminal.isLive {
                 guard let state = terminal.agentState, state != .other else { continue }
                 var location = "Unsorted"
+                // A terminal in no space has no tab to go to, so it could never become seen.
+                var placed = false
                 if let pane = terminal.labels?[LayoutLabels.pane], let found = store.document.location(ofPane: pane) {
                     location = found.space.project.isEmpty ? found.space.name : "\(found.space.project) › \(found.space.name)"
+                    placed = true
                 }
                 items.append(InboxItem(
                     machineID: machine.id, machineName: machine.name, terminal: terminal, state: state,
-                    unseen: isUnseen(machineID: machine.id, terminal: terminal), location: location
+                    unseen: placed && isUnseen(machineID: machine.id, terminal: terminal), location: location
                 ))
             }
         }
