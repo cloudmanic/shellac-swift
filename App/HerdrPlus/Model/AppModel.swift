@@ -1230,6 +1230,8 @@ final class AppModel: ObservableObject {
         var location: String
 
         var id: String { "\(machineID)/\(terminal.address)" }
+        /// True when the agent waits for the person: blocked, failed, or finished and not yet looked at.
+        var needsYou: Bool { state == .blocked || state == .error || (state == .done && unseen) }
     }
 
     /// Every terminal that reports a status, most urgent first.
@@ -1253,6 +1255,8 @@ final class AppModel: ObservableObject {
             }
         }
         return items.sorted {
+            // The agents that wait for the person come first, so the badge's count is easy to find.
+            if $0.needsYou != $1.needsYou { return $0.needsYou }
             if $0.state.urgency != $1.state.urgency { return $0.state.urgency < $1.state.urgency }
             return ($0.terminal.statusMs ?? 0) > ($1.terminal.statusMs ?? 0)
         }
@@ -1260,7 +1264,7 @@ final class AppModel: ObservableObject {
 
     /// How many agents are waiting for the person: blocked, failed, or finished and not yet looked at.
     var needsYouCount: Int {
-        inbox.filter { $0.state == .blocked || $0.state == .error || ($0.state == .done && $0.unseen) }.count
+        inbox.filter(\.needsYou).count
     }
 
     // MARK: - Helpers

@@ -196,13 +196,5 @@ struct RootView: View {
             .help(model.state.filePanelVisible ? "Hide Files  ⇧⌘E" : "Show Files  ⇧⌘E")
             .disabled(model.selection == nil)
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                model.paletteVisible = true
-            } label: {
-                Label("Commands", systemImage: "command")
-            }
-            .help("Command Palette  ⌘K")
-        }
     }
 }

@@ -203,8 +203,15 @@ struct InboxView: View {
                 .frame(maxWidth: .infinity)
             } else {
                 ScrollView {
-                    VStack(spacing: 1) {
-                        ForEach(items) { item in InboxRow(item: item) }
+                    let waiting = items.filter(\.needsYou)
+                    VStack(alignment: .leading, spacing: 1) {
+                        // The rows the badge counts get their own group, so they are easy to find.
+                        if !waiting.isEmpty {
+                            InboxHeading(text: "Needs You")
+                            ForEach(waiting) { item in InboxRow(item: item) }
+                            if waiting.count < items.count { InboxHeading(text: "Others").padding(.top, 6) }
+                        }
+                        ForEach(items.filter { !$0.needsYou }) { item in InboxRow(item: item) }
                     }
                     .padding(6)
                 }
@@ -212,6 +219,21 @@ struct InboxView: View {
             }
         }
         .frame(width: 360)
+    }
+}
+
+/// The small heading above a group of agents in the inbox.
+struct InboxHeading: View {
+    @Environment(\.theme) private var theme
+    let text: String
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: theme.metrics.uiFontSize - 2.5, weight: .semibold))
+            .kerning(0.5)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
     }
 }
 
@@ -247,6 +269,8 @@ struct InboxRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 7).fill(SwiftUI.Color(theme.interface.hover).opacity(hovering ? 1 : 0)))
+        // A row that waits for the person carries a tint of its state's color.
+        .background(RoundedRectangle(cornerRadius: 7).fill(theme.color(for: item.state).opacity(item.needsYou ? 0.12 : 0)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.reveal(machineID: item.machineID, address: item.terminal.address) }
