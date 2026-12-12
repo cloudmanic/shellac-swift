@@ -60,7 +60,7 @@ public enum ConnectFailure: Equatable, Sendable {
         let missingSigns = ["command not found", "hc: not found", "no such file or directory"]
         if close.exitCode == 127 || missingSigns.contains(where: lower.contains) { return .coreMissing(lastLine) }
 
-        let unreachableSigns = ["could not resolve hostname", "timed out", "connection refused", "no route to host", "network is unreachable", "connection closed", "connection reset", "broken pipe", "host is down"]
+        let unreachableSigns = ["could not resolve hostname", "timed out", "connection refused", "no route to host", "network is unreachable", "network is down", "connection closed", "connection reset", "broken pipe", "host is down"]
         if unreachableSigns.contains(where: lower.contains) { return .unreachable(lastLine) }
 
         return .other(lastLine.isEmpty ? "The connection ended." : lastLine)
