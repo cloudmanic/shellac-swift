@@ -133,8 +133,6 @@ final class AppModel: ObservableObject {
     /// The last link a test opened.
     var lastOpenedLink: URL?
     #endif
-    /// Panes that show the chat view in place of the terminal. Kept only while the app runs.
-    @Published private(set) var chatPanes: Set<String> = []
     /// The conversation reader of each pane that has shown the chat view.
     /// Installs and updates Herdr Core on the machines.
     let cores = CoreManager()
@@ -493,7 +491,6 @@ final class AppModel: ObservableObject {
                 terminalControllers.removeValue(forKey: key)
                 chatFeeds.removeValue(forKey: key)?.stop()
                 chatComposers.removeValue(forKey: key)
-                chatPanes.remove(key)
             } else {
                 controller.sync()
             }
@@ -502,21 +499,19 @@ final class AppModel: ObservableObject {
 
     // MARK: - Chat view
 
-    /// True when a pane shows the chat view.
+    /// True when a pane shows the chat view. The choice lives in the machine's layout, so it
+    /// holds after a restart and on every device.
     func isChat(machineID: String, paneID: String) -> Bool {
-        chatPanes.contains("\(machineID)/\(paneID)")
+        stores[machineID]?.document.isChat(pane: paneID) ?? false
     }
 
     /// Switches a pane between the terminal and the chat view. Both show the same agent, so
     /// nothing is lost either way.
     func setChat(_ on: Bool, machineID: String, paneID: String) {
-        let key = "\(machineID)/\(paneID)"
-        guard on != chatPanes.contains(key) else { return }
-        if on {
-            chatPanes.insert(key)
-        } else {
-            chatPanes.remove(key)
-            chatFeeds[key]?.stop()
+        guard on != isChat(machineID: machineID, paneID: paneID) else { return }
+        stores[machineID]?.mutate { $0.setChat(pane: paneID, to: on) }
+        if !on {
+            chatFeeds["\(machineID)/\(paneID)"]?.stop()
             // The chat's text box holds the keyboard, and the terminal will not take it from a text box.
             NSApp.keyWindow?.makeFirstResponder(nil)
             focusCurrentTerminal()

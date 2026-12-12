@@ -39,6 +39,9 @@ public enum SplitAxis: String, Codable, Sendable {
 /// so a pane with no matching terminal is simply empty.
 public struct Pane: Codable, Equatable, Identifiable, Sendable {
     public var id: String
+    /// True when the pane shows the chat view and not the terminal. It is part of the layout,
+    /// so the pane opens the same way on every device.
+    public var chat: Bool?
 
     /// Creates a pane with a fresh id.
     public init(id: String = LayoutID.make()) { self.id = id }
@@ -104,6 +107,27 @@ public indirect enum PaneNode: Codable, Equatable, Sendable {
         switch self {
         case .pane(let p): return [p.id]
         case .split(let s): return s.children.flatMap(\.paneIDs)
+        }
+    }
+
+    /// Finds a pane in the tree.
+    public func pane(_ id: String) -> Pane? {
+        switch self {
+        case .pane(let p): return p.id == id ? p : nil
+        case .split(let s): return s.children.lazy.compactMap { $0.pane(id) }.first
+        }
+    }
+
+    /// Returns the tree with one pane set to show the chat view, or the terminal.
+    public func settingChat(pane id: String, to on: Bool) -> PaneNode {
+        switch self {
+        case .pane(var p):
+            guard p.id == id else { return self }
+            p.chat = on ? true : nil
+            return .pane(p)
+        case .split(var s):
+            s.children = s.children.map { $0.settingChat(pane: id, to: on) }
+            return .split(s)
         }
     }
 
@@ -273,6 +297,17 @@ public struct LayoutDocument: Codable, Equatable, Sendable {
             for tab in space.tabs where tab.root.contains(pane: paneID) { return (space, tab) }
         }
         return nil
+    }
+
+    /// True when a pane is set to show the chat view.
+    public func isChat(pane paneID: String) -> Bool {
+        location(ofPane: paneID)?.tab.root.pane(paneID)?.chat == true
+    }
+
+    /// Sets a pane to show the chat view, or the terminal.
+    public mutating func setChat(pane paneID: String, to on: Bool) {
+        guard let found = location(ofPane: paneID) else { return }
+        updateTab(space: found.space.id, tab: found.tab.id) { $0.root = $0.root.settingChat(pane: paneID, to: on) }
     }
 
     /// Every pane id anywhere in the layout.

@@ -358,6 +358,8 @@ struct TabBarView: View {
                 .fixedSize()
                 .help("Show All Panes  ⇧⌘↩")
             }
+            // The switch acts on the focused pane, so it sits with the other pane buttons.
+            IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: model.focusedPaneIsChat ? "Show Terminal  ⌘/" : "Show Chat  ⌘/") { model.toggleChat() }
             IconButton(symbol: "plus", help: "New Tab  ⌘T") { model.addTab(to: ref) }
             IconButton(symbol: "rectangle.split.2x1", help: "Split Right  ⌘D") { model.splitFocusedPane(axis: .horizontal) }
             IconButton(symbol: "rectangle.split.1x2", help: "Split Down  ⇧⌘D") { model.splitFocusedPane(axis: .vertical) }
