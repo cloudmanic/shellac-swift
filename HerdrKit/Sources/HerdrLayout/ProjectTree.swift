@@ -69,7 +69,9 @@ public enum ProjectTree {
         }
         for name in extraProjects where byProject[name] == nil { byProject[name] = [] }
 
-        let known = order.filter { byProject[$0] != nil }
+        // A name that is in the saved order two times must still show one time.
+        var seen = Set<String>()
+        let known = order.filter { byProject[$0] != nil && seen.insert($0).inserted }
         let rest = byProject.keys.filter { !known.contains($0) }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         return (known + rest).map { name in
             ProjectEntry(name: name, spaces: byProject[name]!.sorted { $0.space.sortKey < $1.space.sortKey })

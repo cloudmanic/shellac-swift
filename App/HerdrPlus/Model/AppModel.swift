@@ -743,7 +743,8 @@ final class AppModel: ObservableObject {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !projectNames.contains(name) else { return }
         state.emptyProjects.append(name)
-        state.projectOrder.append(name)
+        // A project that was here before keeps its old place in the order.
+        if !state.projectOrder.contains(name) { state.projectOrder.append(name) }
     }
 
     /// Renames a project on every machine that has spaces in it.
