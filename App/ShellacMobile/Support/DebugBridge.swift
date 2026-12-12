@@ -147,6 +147,19 @@ final class DebugBridge {
             case "close": model.sheet = nil
             default: say("unknown \(line)")
             }
+        case "files":
+            // files | files toggle PATH | files open PATH | files find TEXT | files back | files close
+            let panel = model.files
+            let argument = words.dropFirst().joined(separator: " ")
+            switch words.first ?? "" {
+            case "": if let ref = model.selection { model.sheet = .files(ref) }
+            case "toggle": panel.toggle((panel.root ?? "") + "/" + argument)
+            case "open": panel.openFile((panel.root ?? "") + "/" + argument)
+            case "find": panel.query = argument
+            case "back": panel.closeFile()
+            case "close": model.sheet = nil
+            default: say("unknown \(line)")
+            }
         case "dump":
             dump()
         default:

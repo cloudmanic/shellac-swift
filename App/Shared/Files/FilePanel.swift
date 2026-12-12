@@ -6,7 +6,6 @@
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import AppKit
 import ShellacKit
 import SwiftUI
 
@@ -28,7 +27,7 @@ final class FilePanel: ObservableObject {
     enum Content {
         case loading
         case text(NSAttributedString, shownLines: Int, totalLines: Int)
-        case picture(NSImage)
+        case picture(PlatformImage)
         case failed(String)
     }
 
@@ -218,7 +217,7 @@ final class FilePanel: ObservableObject {
             do {
                 if FileBrowser.isPicture(name) {
                     let data = try await FileBrowser.readBytes(path: path, session: session)
-                    guard let image = NSImage(data: data) else { throw FileError("This picture could not be shown.") }
+                    guard let image = PlatformImage(data: data) else { throw FileError("This picture could not be shown.") }
                     show(.picture(image))
                     return
                 }

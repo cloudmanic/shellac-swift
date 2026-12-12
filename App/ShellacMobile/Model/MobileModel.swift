@@ -21,6 +21,7 @@ enum MobileSheet: Identifiable, Equatable {
     case addMachine
     case machine(String)
     case git(SpaceRef)
+    case files(SpaceRef)
 
     var id: String {
         switch self {
@@ -30,6 +31,7 @@ enum MobileSheet: Identifiable, Equatable {
         case .addMachine: return "addMachine"
         case .machine(let id): return "machine-\(id)"
         case .git(let ref): return "git-\(ref.machineID)-\(ref.spaceID)"
+        case .files(let ref): return "files-\(ref.machineID)-\(ref.spaceID)"
         }
     }
 }
@@ -100,6 +102,8 @@ final class MobileModel: ObservableObject {
     @Published var git: [String: GitStatus] = [:]
     /// The changes and the history of the space whose git sheet is open.
     let gitPanel = GitPanel()
+    /// The file tree and the open file of the space whose files sheet is open.
+    let files = FilePanel()
     /// The machines that get Herdr Core installed right now.
     @Published private(set) var installingCore: Set<String> = []
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a way to
@@ -732,6 +736,17 @@ final class MobileModel: ObservableObject {
             }
         }
         state.focusedPanes.removeValue(forKey: located.tab.id)
+    }
+
+    // MARK: - Files
+
+    /// The folder the files sheet shows: where the focused terminal of the space's front tab is.
+    /// A pane with no terminal shows its space's folder.
+    func fileTarget(_ ref: SpaceRef) -> (machineID: String, folder: String)? {
+        guard let space = space(ref) else { return nil }
+        let pane = selectedTab(in: ref).flatMap { focusedPane(in: $0) }
+        let folder = pane.flatMap { terminal(machineID: ref.machineID, paneID: $0)?.currentDirectory } ?? space.cwd
+        return folder.isEmpty ? nil : (ref.machineID, folder)
     }
 
     // MARK: - Git

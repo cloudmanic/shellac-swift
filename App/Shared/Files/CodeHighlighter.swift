@@ -6,9 +6,27 @@
 // Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import AppKit
 import ShellacKit
 import JavaScriptCore
+#if os(macOS)
+import AppKit
+typealias PlatformFont = NSFont
+typealias PlatformColor = NSColor
+typealias PlatformImage = NSImage
+#else
+import UIKit
+typealias PlatformFont = UIFont
+typealias PlatformColor = UIColor
+typealias PlatformImage = UIImage
+
+extension UIColor {
+    /// Builds a UIKit color from a theme color.
+    convenience init(hex: HexColor) {
+        let c = hex.rgba
+        self.init(red: c.r, green: c.g, blue: c.b, alpha: c.a)
+    }
+}
+#endif
 
 /// The look of code: the font and the colors. Every color comes from the theme.
 struct CodeStyle: Equatable {
@@ -17,8 +35,26 @@ struct CodeStyle: Equatable {
     var fontSize: Double
 
     /// The code font, or the system's fixed-width font when the named one is not installed.
-    var font: NSFont {
-        NSFont(name: fontName, size: fontSize) ?? .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    var font: PlatformFont {
+        PlatformFont(name: fontName, size: fontSize) ?? .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    }
+
+    /// The code font slanted, for comments.
+    var italicFont: PlatformFont {
+        #if os(macOS)
+        NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        #else
+        font.fontDescriptor.withSymbolicTraits(.traitItalic).map { UIFont(descriptor: $0, size: fontSize) } ?? font
+        #endif
+    }
+
+    /// The code font heavy, for headings.
+    var boldFont: PlatformFont {
+        #if os(macOS)
+        NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        #else
+        font.fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: fontSize) } ?? font
+        #endif
     }
 
     /// The color of one kind of word, by its highlight.js name. Nil means the plain text color.
@@ -54,7 +90,7 @@ final class CodeHighlighter: @unchecked Sendable {
 
     /// The text with the plain look: the code font and the theme's text color.
     static func plain(_ text: String, style: CodeStyle) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: style.font, .foregroundColor: NSColor(hex: style.theme.terminal.foreground)])
+        NSAttributedString(string: text, attributes: [.font: style.font, .foregroundColor: PlatformColor(hex: style.theme.terminal.foreground)])
     }
 
     /// The text with the colors of its language. Nil when the language is not known or
@@ -84,10 +120,10 @@ final class CodeHighlighter: @unchecked Sendable {
               let marked = html.toString() else { return nil }
         let (plain, runs) = Self.parse(marked)
         let result = NSMutableAttributedString(attributedString: Self.plain(plain, style: style))
-        let italic = NSFontManager.shared.convert(style.font, toHaveTrait: .italicFontMask)
-        let bold = NSFontManager.shared.convert(style.font, toHaveTrait: .boldFontMask)
+        let italic = style.italicFont
+        let bold = style.boldFont
         for run in runs where run.range.length > 0 {
-            if let color = style.color(for: run.scope) { result.addAttribute(.foregroundColor, value: NSColor(hex: color), range: run.range) }
+            if let color = style.color(for: run.scope) { result.addAttribute(.foregroundColor, value: PlatformColor(hex: color), range: run.range) }
             if run.scope == "comment" || run.scope == "emphasis" { result.addAttribute(.font, value: italic, range: run.range) }
             if run.scope == "strong" || run.scope == "section" { result.addAttribute(.font, value: bold, range: run.range) }
         }

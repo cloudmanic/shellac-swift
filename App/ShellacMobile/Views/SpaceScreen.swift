@@ -32,6 +32,7 @@ struct SpaceScreen: View {
                     }
                     TabStrip(ref: ref, space: space, selected: tab.id)
                     if chrome == .row { controls(tab: tab) }
+                    if narrowBar { fileButtons }
                 }
                 .background(SwiftUI.Color(theme.interface.window))
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
@@ -44,8 +45,10 @@ struct SpaceScreen: View {
             if chrome == .bar { ToolbarItem(placement: .principal) { barTitle(space) } }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if width == .compact { AgentsButton() } else { SidebarSwitch() }
-                // A narrow bar has no room for one more button, so there the menu opens git.
-                if width != .compact, model.gitStatus(ref) != nil { GitButton(ref: ref) }
+                if !narrowBar {
+                    FilesButton(ref: ref)
+                    if model.gitStatus(ref) != nil { GitButton(ref: ref) }
+                }
                 if let tab, let pane = model.focusedPane(in: tab) {
                     if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
                     chatSwitch(pane)
@@ -61,6 +64,23 @@ struct SpaceScreen: View {
         // With a side strip the bar holds only the buttons the system moves into the strip.
         // What is left of it at the top is empty, so the tab row takes that place.
         .ignoresSafeArea(.container, edges: chrome == .strip ? .top : [])
+    }
+
+    /// True on an upright narrow phone, where the bar has the space's name in its middle and
+    /// two more buttons would leave no room for it.
+    private var narrowBar: Bool { chrome == .bar && width == .compact }
+
+    /// The files and git buttons at the end of the tab row of a narrow phone.
+    private var fileButtons: some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(width: 1, height: theme.metrics.tabBarHeight - 18)
+            FilesButton(ref: ref)
+            if model.gitStatus(ref) != nil { GitButton(ref: ref) }
+        }
+        .font(.system(size: 17))
+        .buttonStyle(RowButton(height: theme.metrics.tabBarHeight))
+        .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+        .padding(.trailing, 4)
     }
 
     /// The bar title on a narrow screen: the space's name, with its machine under it.
@@ -101,6 +121,7 @@ struct SpaceScreen: View {
     @ViewBuilder private func controls(tab: LayoutTab) -> some View {
         HStack(spacing: 0) {
             sidebarSwitch
+            FilesButton(ref: ref)
             if model.gitStatus(ref) != nil { GitButton(ref: ref) }
             if let pane = model.focusedPane(in: tab) {
                 if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
@@ -175,11 +196,6 @@ struct SpaceScreen: View {
                     Button(zoomed ? "Show All Panes" : "Zoom Pane", systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
                         model.toggleZoom(pane, in: tab)
                     }
-                }
-            }
-            if model.gitStatus(ref) != nil {
-                Section {
-                    Button("Changes and History", systemImage: "arrow.triangle.branch") { model.sheet = .git(ref) }
                 }
             }
             Section {

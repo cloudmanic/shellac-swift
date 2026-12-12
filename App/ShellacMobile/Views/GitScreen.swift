@@ -144,10 +144,3 @@ struct GitButton: View {
             .accessibilityLabel("Changes and History")
     }
 }
-
-/// Gives a sheet the size of a page where the system has that size, so a diff gets room on an iPad.
-private struct PageSized: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.presentationSizing(.page) } else { content }
-    }
-}

@@ -64,6 +64,7 @@ struct RootView: View {
                 case .addMachine: NavigationStack { AddMachineScreen(standsAlone: true) }
                 case .machine(let id): NavigationStack { MachineScreen(machineID: id, fresh: true) }
                 case .git(let ref): GitScreen(git: model.gitPanel, ref: ref)
+                case .files(let ref): FilesScreen(panel: model.files, ref: ref)
                 }
             }
             .environmentObject(model)
