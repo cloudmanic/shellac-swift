@@ -279,7 +279,10 @@ struct ProjectSection: View {
                         .frame(height: 24)
                 }
                 ForEach(project.spaces) { entry in
+                    // A gap above each space but the first keeps a space and its worktrees
+                    // together as one group, apart from the next space.
                     SpaceRow(entry: entry, isWorktree: false, landing: landing(row: entry, under: entry))
+                        .padding(.top, entry.id == project.spaces.first?.id ? 0 : theme.metrics.spacing * 0.75)
                     ForEach(entry.worktrees) { worktree in
                         SpaceRow(entry: worktree, isWorktree: true, isLast: worktree.id == entry.worktrees.last?.id, landing: landing(row: worktree, under: entry))
                     }
