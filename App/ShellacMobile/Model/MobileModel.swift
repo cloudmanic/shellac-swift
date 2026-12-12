@@ -20,6 +20,7 @@ enum MobileSheet: Identifiable, Equatable {
     case newSpace(project: String?)
     case addMachine
     case machine(String)
+    case git(SpaceRef)
 
     var id: String {
         switch self {
@@ -28,6 +29,7 @@ enum MobileSheet: Identifiable, Equatable {
         case .newSpace: return "newSpace"
         case .addMachine: return "addMachine"
         case .machine(let id): return "machine-\(id)"
+        case .git(let ref): return "git-\(ref.machineID)-\(ref.spaceID)"
         }
     }
 }
@@ -96,6 +98,8 @@ final class MobileModel: ObservableObject {
     @Published var errorMessage: String?
     /// The git state of each space's folder, keyed by `machineID|folder`.
     @Published var git: [String: GitStatus] = [:]
+    /// The changes and the history of the space whose git sheet is open.
+    let gitPanel = GitPanel()
     /// The machines that get Herdr Core installed right now.
     @Published private(set) var installingCore: Set<String> = []
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a way to

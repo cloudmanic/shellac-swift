@@ -10,23 +10,36 @@ import AppKit
 import ShellacKit
 import SwiftUI
 
-/// The panel on the right of the window: the files of the focused terminal's folder.
+/// The panel on the right of the window: the files of the focused terminal's folder, and
+/// the changes and the history of the space's git checkout.
 struct FilePanelView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var panel: FilePanel
+    @ObservedObject var git: GitPanel
     @Environment(\.theme) private var theme
     @FocusState private var searching: Bool
 
     var body: some View {
         let target = model.fileTarget
+        let mode = model.panelMode
         VStack(spacing: 0) {
-            if panel.open != nil {
-                FileViewer(panel: panel)
+            if mode == .files {
+                if panel.open != nil {
+                    FileViewer(panel: panel)
+                } else {
+                    header
+                    searchBox
+                    Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
+                    if panel.query.trimmingCharacters(in: .whitespaces).isEmpty { tree } else { results }
+                }
+            } else if !git.route.isEmpty {
+                GitDetailView(git: git)
             } else {
                 header
-                searchBox
+                GitBranchBar(git: git)
+                GitBanners(git: git)
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
-                if panel.query.trimmingCharacters(in: .whitespaces).isEmpty { tree } else { results }
+                if mode == .changes { GitChangesView(git: git) } else { GitHistoryView(git: git) }
             }
         }
         .background(SwiftUI.Color(theme.interface.content))
@@ -46,21 +59,29 @@ struct FilePanelView: View {
         .onDisappear { panel.searchHasKeyboard = false }
     }
 
-    /// The name of the folder the tree shows.
+    /// The top line of the panel: the switch between its views where the space is in a
+    /// git checkout, and the name of the folder the tree shows.
     private var header: some View {
         HStack(spacing: 6) {
-            Text("Files")
-                .font(.system(size: theme.metrics.uiFontSize, weight: .semibold))
-                .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+            if git.isRepo {
+                PanelSwitch(mode: model.panelMode, changes: git.snapshot?.changes.count ?? 0) { model.showPanel($0) }
+            } else {
+                Text("Files")
+                    .font(.system(size: theme.metrics.uiFontSize, weight: .semibold))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+                    .padding(.leading, 4)
+            }
             Spacer(minLength: 8)
-            Text(panel.root.map { ($0 as NSString).lastPathComponent } ?? "")
-                .lineLimit(1)
-                .truncationMode(.head)
-                .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
-                .help(panel.root ?? "")
-            IconButton(symbol: "sidebar.right", help: "Hide Files  ⇧⌘E") { model.toggleFilePanel() }
+            if model.panelMode == .files {
+                Text(panel.root.map { ($0 as NSString).lastPathComponent } ?? "")
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                    .help(panel.root ?? "")
+            }
+            IconButton(symbol: "sidebar.right", help: "Hide the Panel  ⇧⌘E") { model.toggleFilePanel() }
         }
-        .padding(.leading, 12)
+        .padding(.leading, 8)
         .padding(.trailing, 6)
         .frame(height: theme.metrics.tabBarHeight)
     }

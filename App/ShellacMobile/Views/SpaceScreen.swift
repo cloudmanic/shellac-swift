@@ -44,6 +44,8 @@ struct SpaceScreen: View {
             if chrome == .bar { ToolbarItem(placement: .principal) { barTitle(space) } }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if width == .compact { AgentsButton() } else { SidebarSwitch() }
+                // A narrow bar has no room for one more button, so there the menu opens git.
+                if width != .compact, model.gitStatus(ref) != nil { GitButton(ref: ref) }
                 if let tab, let pane = model.focusedPane(in: tab) {
                     if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
                     chatSwitch(pane)
@@ -99,6 +101,7 @@ struct SpaceScreen: View {
     @ViewBuilder private func controls(tab: LayoutTab) -> some View {
         HStack(spacing: 0) {
             sidebarSwitch
+            if model.gitStatus(ref) != nil { GitButton(ref: ref) }
             if let pane = model.focusedPane(in: tab) {
                 if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
                 chatSwitch(pane)
@@ -172,6 +175,11 @@ struct SpaceScreen: View {
                     Button(zoomed ? "Show All Panes" : "Zoom Pane", systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
                         model.toggleZoom(pane, in: tab)
                     }
+                }
+            }
+            if model.gitStatus(ref) != nil {
+                Section {
+                    Button("Changes and History", systemImage: "arrow.triangle.branch") { model.sheet = .git(ref) }
                 }
             }
             Section {

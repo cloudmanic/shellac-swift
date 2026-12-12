@@ -141,6 +141,12 @@ struct AppCommands: Commands {
             Button("Find File…") { model.findFile() }
                 .keyboardShortcut("p")
                 .disabled(model.selection == nil)
+            Button("Show Changes") { model.showPanel(.changes) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
+            Button("Show History") { model.showPanel(.history) }
+                .keyboardShortcut("y", modifiers: [.command, .shift])
+                .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
             Button("Agents") { model.inboxVisible.toggle() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
             Button("Bigger Text") { model.settings.terminalFontSize = min(model.settings.terminalFontSize + 1, 28) }

@@ -210,6 +210,24 @@ final class DebugBridge {
             let lines = model.links.links.map { "\($0.from.name) -> \($0.to.name) [\($0.address)] \($0.state)" }
             try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "git-refresh": Task { await model.refreshGit() }
+        case "panel": model.showPanel(AppModel.PanelMode(rawValue: arg) ?? .files)
+        case "git-open":
+            // A number opens that commit of the history. Anything else is a changed file's path.
+            if let index = Int(arg) { if model.gitPanel.commits.indices.contains(index) { model.gitPanel.open(.commit(model.gitPanel.commits[index].hash)) } }
+            else { model.gitPanel.open(.change(arg)) }
+        case "git-open-file":
+            if case .commit(let hash)? = model.gitPanel.route.last { model.gitPanel.open(.commitFile(hash: hash, path: arg)) }
+        case "git-back": model.gitPanel.back()
+        case "git-large": model.gitPanel.large.toggle()
+        case "git-toggle": model.gitPanel.toggle(arg)
+        case "git-message": model.gitPanel.message = arg.replacingOccurrences(of: "\\n", with: "\n")
+        case "git-commit": model.gitPanel.commit()
+        case "git-push": model.gitPanel.push()
+        case "git-pull": model.gitPanel.pull()
+        case "git-fetch": model.gitPanel.fetch()
+        case "git-rebase": model.gitPanel.rebase(onto: arg)
+        case "git-continue": model.gitPanel.continueRebase()
+        case "git-abort": model.gitPanel.abortOperation()
         case "git-dump":
             // Writes what the app knows about each space's git state.
             let lines = model.git.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.branch) behind=\($0.value.behind) ahead=\($0.value.ahead)" }
@@ -397,6 +415,8 @@ final class DebugBridge {
         out += "core latest=\(model.cores.latest ?? "-") outdated=\(model.outdatedMachines.map(\.name).joined(separator: ",")) facts=\(model.cores.facts.map { "\($0.key):mac=\($0.value.isMac):\($0.value.corePath)" }.joined(separator: ",")) working=\(model.cores.working) failures=\(model.cores.failures)\n"
         let files = model.files
         out += "files visible=\(model.state.filePanelVisible) root=\(files.root ?? "-") rows=\(files.rows.map { String(repeating: ">", count: $0.depth) + $0.name }.joined(separator: ",")) results=\(files.results.prefix(5).joined(separator: ",")) open=\(files.open?.path ?? "-") large=\(files.fullScreen) loaded=\(files.loaded)\n"
+        let git = model.gitPanel
+        out += "git mode=\(model.panelMode.rawValue) repo=\(git.isRepo) branch=\(git.snapshot?.branch ?? "-") upstream=\(git.snapshot?.upstream ?? "-") ahead=\(git.snapshot?.ahead ?? 0) behind=\(git.snapshot?.behind ?? 0) op=\(git.snapshot?.operation?.rawValue ?? "-") changes=\((git.snapshot?.changes ?? []).map { "\($0.kind.letter):\($0.path):+\($0.additions)-\($0.deletions)" }.joined(separator: ",")) excluded=\(git.excluded.sorted().joined(separator: ",")) commits=\(git.commits.prefix(4).map(\.subject).joined(separator: "|")) unpushed=\(git.unpushed.count) route=\(git.route) large=\(git.large) working=\(git.working ?? "-") failure=[\(git.failure ?? "")] note=[\(git.note ?? "")] branches=\(git.branches.joined(separator: ","))\n"
         out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"
         if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
             let on = model.isChat(machineID: ref.machineID, paneID: pane)

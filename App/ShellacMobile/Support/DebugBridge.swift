@@ -127,6 +127,26 @@ final class DebugBridge {
             model.toggleSidebar()
         case "zoom":
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) { model.toggleZoom(pane, in: tab) }
+        case "git":
+            // git | git history | git open PATH-OR-INDEX | git back | git message TEXT | git commit | git push | git pull | git close
+            let panel = model.gitPanel
+            let argument = words.dropFirst().joined(separator: " ")
+            switch words.first ?? "" {
+            case "": if let ref = model.selection { model.sheet = .git(ref) }
+            case "changes": panel.tab = .changes
+            case "history": panel.tab = .history
+            case "open":
+                if let index = Int(argument) { if panel.commits.indices.contains(index) { panel.open(.commit(panel.commits[index].hash)) } }
+                else { panel.open(.change(argument)) }
+            case "open-file": if case .commit(let hash)? = panel.route.last { panel.open(.commitFile(hash: hash, path: argument)) }
+            case "back": panel.back()
+            case "message": panel.message = argument
+            case "commit": panel.commit()
+            case "push": panel.push()
+            case "pull": panel.pull()
+            case "close": model.sheet = nil
+            default: say("unknown \(line)")
+            }
         case "dump":
             dump()
         default:

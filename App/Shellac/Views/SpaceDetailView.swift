@@ -491,16 +491,20 @@ struct SpaceDetailView: View {
     @Environment(\.theme) private var theme
     let ref: SpaceRef
     @ObservedObject var files: FilePanel
+    @ObservedObject var git: GitPanel
     @State private var liveWidth: Double?
 
     var body: some View {
         if let space = model.space(ref), let tab = model.selectedTab(in: ref) {
             let showFiles = model.state.filePanelVisible
+            let mode = model.panelMode
             Group {
-                if showFiles, files.fullScreen, files.open != nil {
+                if showFiles, mode == .files, files.fullScreen, files.open != nil {
                     // The panes are taken out while a file is large, because a terminal is an
                     // AppKit view and would take the mouse from a file drawn over it.
                     FileViewer(panel: files)
+                } else if showFiles, mode != .files, git.large, !git.route.isEmpty {
+                    GitDetailView(git: git)
                 } else {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
@@ -520,13 +524,23 @@ struct SpaceDetailView: View {
                         .layoutPriority(1)
                         if showFiles {
                             FilePanelDivider(liveWidth: $liveWidth)
-                            FilePanelView(panel: files)
+                            FilePanelView(panel: files, git: git)
                                 .frame(width: FilePanelDivider.clamp(liveWidth ?? model.state.filePanelWidth))
                         }
                     }
                 }
             }
             .background(SwiftUI.Color(theme.terminal.background))
+            // The git views stay on the space's own folder, whatever folder its terminals are in.
+            .task(id: "\(ref.machineID)|\(space.cwd)|\(showFiles)") {
+                guard showFiles, !space.cwd.isEmpty else { return }
+                // Files change while agents work, so the checkout is read again and again.
+                while !Task.isCancelled {
+                    git.point(session: model.session(ref.machineID), machineID: ref.machineID, folder: space.cwd)
+                    await git.refresh()
+                    try? await Task.sleep(for: .seconds(model.panelMode == .files ? 8 : 3))
+                }
+            }
             .onChange(of: model.settings.terminalFontSize, initial: true) { _, _ in model.styleFiles() }
             .onChange(of: model.settings.terminalFontName) { _, _ in model.styleFiles() }
             .onChange(of: theme.id) { _, _ in model.styleFiles() }

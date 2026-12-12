@@ -164,6 +164,8 @@ public struct LocalState: Codable, Equatable, Sendable {
     /// True while the file panel shows on the right of the window.
     public var filePanelVisible: Bool = false
     public var filePanelWidth: Double = 300
+    /// What the panel shows: `files`, `changes` or `history`.
+    public var filePanelMode: String = "files"
 
     /// Empty state.
     public init() {}
@@ -183,6 +185,7 @@ public struct LocalState: Codable, Equatable, Sendable {
         lastCrashCheck = try c.decodeIfPresent(Double.self, forKey: .lastCrashCheck)
         filePanelVisible = try c.decodeIfPresent(Bool.self, forKey: .filePanelVisible) ?? false
         filePanelWidth = try c.decodeIfPresent(Double.self, forKey: .filePanelWidth) ?? 300
+        filePanelMode = try c.decodeIfPresent(String.self, forKey: .filePanelMode) ?? "files"
     }
 }
 

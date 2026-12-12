@@ -175,6 +175,8 @@ final class AppModel: ObservableObject {
     @Published var zoomedPanes: [String: String] = [:]
     /// The files of the focused terminal's folder, for the panel on the right.
     let files = FilePanel()
+    /// The changes and the history of the selected space's checkout, for the same panel.
+    let gitPanel = GitPanel()
     private var chatFeeds: [String: ChatFeed] = [:]
     /// What is typed in each pane's chat box. Kept here so a draft outlives its view.
     private var chatComposers: [String: ChatComposer] = [:]
@@ -626,11 +628,28 @@ final class AppModel: ObservableObject {
         return folder.isEmpty ? nil : (ref.machineID, folder)
     }
 
+    /// The views of the panel on the right.
+    enum PanelMode: String { case files, changes, history }
+
+    /// The view the panel has in front. A space that is in no git checkout has only its files.
+    var panelMode: PanelMode {
+        gitPanel.isRepo ? PanelMode(rawValue: state.filePanelMode) ?? .files : .files
+    }
+
+    /// Shows the panel with one of its views in front.
+    func showPanel(_ mode: PanelMode) {
+        guard selection != nil else { return }
+        state.filePanelMode = mode.rawValue
+        state.filePanelVisible = true
+        if mode == .files { gitPanel.large = false } else { files.fullScreen = false }
+    }
+
     /// Shows or hides the file panel.
     func toggleFilePanel() {
         state.filePanelVisible.toggle()
         if !state.filePanelVisible {
             files.fullScreen = false
+            gitPanel.large = false
             focusCurrentPane()
         }
     }

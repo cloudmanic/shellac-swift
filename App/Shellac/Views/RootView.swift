@@ -89,7 +89,7 @@ struct RootView: View {
         } detail: {
             Group {
                 if let ref = model.selection {
-                    SpaceDetailView(ref: ref, files: model.files)
+                    SpaceDetailView(ref: ref, files: model.files, git: model.gitPanel)
                 } else {
                     WelcomeView()
                 }

@@ -413,7 +413,7 @@ struct ChatPaneView: View {
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Keys for the file panel's search box and file viewer are not the chat's keys.
             guard let window = event.window, window.firstResponder is NSText, window.attachedSheet == nil,
-                  !(window.firstResponder is CodeTextView), !model.files.searchHasKeyboard,
+                  !(window.firstResponder is CodeTextView), !model.files.searchHasKeyboard, !model.gitPanel.messageHasKeyboard,
                   model.isCurrentPane(machineID: ref.machineID, paneID: paneID),
                   model.isChat(machineID: ref.machineID, paneID: paneID) else { return event }
             if menuKey(event) { return nil }
