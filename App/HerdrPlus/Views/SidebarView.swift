@@ -224,14 +224,6 @@ struct ProjectSection: View {
         return target == space.ref && drop.after && row.ref == space.worktrees.last?.ref ? .bottom : nil
     }
 
-    /// Opens the New Space sheet for this project. When all the project's spaces are on one
-    /// machine, the new space goes there too, so the sheet does not ask.
-    private func newSpace() {
-        let machines = Set(project.spaces.map(\.ref.machineID))
-        if machines.count == 1 { model.newSpaceMachine = machines.first }
-        model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name)
-    }
-
     var body: some View {
         let collapsed = model.state.collapsedProjects.contains(project.name)
         let drop = model.sidebarDrop?.target == .project(project.name) ? model.sidebarDrop : nil
@@ -251,7 +243,7 @@ struct ProjectSection: View {
                     .lineLimit(1)
                 Spacer()
                 IconButton(symbol: "plus", help: "New Space in \(project.name)", size: 20) {
-                    newSpace()
+                    model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name)
                 }
                 .opacity(hovering ? 1 : 0)
             }
@@ -264,7 +256,7 @@ struct ProjectSection: View {
             .overlay(alignment: .bottom) { if drop != nil, !draggingProject { LandingLine() } }
             .sidebarItem(.project(project.name), model: model)
             .contextMenu {
-                Button("New Space…") { newSpace() }
+                Button("New Space…") { model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name) }
                 if project.name != ProjectTree.unnamedProject {
                     Button("Rename Project…") {
                         model.sheet = .textPrompt(TextPrompt(title: "Rename Project", placeholder: "Project name", initial: project.name) { name in
