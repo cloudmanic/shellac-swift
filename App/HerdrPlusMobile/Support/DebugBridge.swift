@@ -1,0 +1,157 @@
+//
+// DebugBridge.swift
+// Herdr Plus
+//
+// Created on 2026-12-11.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+#if DEBUG
+import Foundation
+import HerdrKit
+
+/// Lets a test drive the app in the simulator, which has no way to tap from a script. The
+/// test writes one command per line to `cache/debug-commands` in the app's files, and reads
+/// the answers from `cache/debug-output`. Debug builds only, and only when the app is
+/// started with `HERDR_PLUS_DEBUG_BRIDGE=1`.
+@MainActor
+final class DebugBridge {
+    static let shared = DebugBridge()
+    private weak var model: MobileModel?
+    private var timer: Timer?
+    private var commands: URL?
+    private var output: URL?
+
+    /// Starts reading the command file.
+    func start(model: MobileModel) {
+        guard ProcessInfo.processInfo.environment["HERDR_PLUS_DEBUG_BRIDGE"] == "1", timer == nil else { return }
+        self.model = model
+        commands = model.config.paths.cache.appendingPathComponent("debug-commands")
+        output = model.config.paths.cache.appendingPathComponent("debug-output")
+        timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.poll() }
+        }
+    }
+
+    /// Runs the commands that wait in the file, and empties it.
+    private func poll() {
+        guard let commands, let text = try? String(contentsOf: commands, encoding: .utf8), !text.isEmpty else { return }
+        try? "".write(to: commands, atomically: true, encoding: .utf8)
+        for line in text.split(separator: "\n") { run(String(line)) }
+    }
+
+    /// Adds a line to the answers file.
+    private func say(_ text: String) {
+        guard let output else { return }
+        let old = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
+        try? (old + text + "\n").write(to: output, atomically: true, encoding: .utf8)
+    }
+
+    /// The pane the person works in, in the space that shows.
+    private var current: (ref: SpaceRef, tab: LayoutTab, pane: String)? {
+        guard let model, let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) else { return nil }
+        return (ref, tab, pane)
+    }
+
+    /// Runs one command.
+    private func run(_ line: String) {
+        guard let model else { return }
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let rest = parts.count > 1 ? parts[1] : ""
+        let words = rest.split(separator: " ").map(String.init)
+        switch parts.first ?? "" {
+        case "pubkey":
+            say("pubkey \(model.publicKeyLine)")
+        case "add-machine":
+            guard words.count >= 4 else { return say("usage: add-machine NAME HOST USER PORT [SESSION]") }
+            model.addMachine(name: words[0], host: words[1], user: words[2], port: Int(words[3]), session: words.count > 4 ? words[4] : nil)
+        case "remove-machines":
+            model.machines.map(\.id).forEach(model.removeMachine)
+        case "allow-key":
+            if let machine = model.machines.first { model.allowKey(on: machine.id, password: rest) }
+        case "open":
+            let all = model.projects.flatMap { $0.spaces.flatMap { [$0] + $0.worktrees } }
+            if let found = all.first(where: { $0.space.name == rest }) { model.selection = found.ref } else { say("no space \(rest)") }
+        case "back":
+            model.selection = nil
+        case "sheet":
+            switch rest {
+            case "settings": model.sheet = .settings
+            case "agents": model.sheet = .agents
+            case "newspace": model.sheet = .newSpace(project: nil)
+            case "addmachine": model.sheet = .addMachine
+            default: model.sheet = nil
+            }
+        case "new-space":
+            guard words.count >= 4, let machine = model.machines.first(where: { $0.name == words[0] }) else { return say("usage: new-space MACHINE NAME PROJECT CWD") }
+            model.createSpace(machineID: machine.id, name: words[1], project: words[2] == "-" ? "" : words[2], cwd: words[3])
+        case "new-tab":
+            if let current { model.addTab(to: current.ref) }
+        case "tab":
+            if let current, let space = model.space(current.ref), let index = Int(rest), space.tabs.indices.contains(index) {
+                model.selectTab(space.tabs[index].id, in: current.ref)
+            }
+        case "split":
+            if let current { model.splitPane(machineID: current.ref.machineID, paneID: current.pane, axis: rest == "down" ? .vertical : .horizontal) }
+        case "pane":
+            if let current, let index = Int(rest), current.tab.root.paneIDs.indices.contains(index) {
+                model.paneFocused(machineID: current.ref.machineID, paneID: current.tab.root.paneIDs[index])
+            }
+        case "chat":
+            if let current { model.setChat(rest == "on", machineID: current.ref.machineID, paneID: current.pane) }
+        case "chat-draft":
+            if let current { model.chatComposer(machineID: current.ref.machineID, paneID: current.pane).draft = rest }
+        case "chat-send":
+            guard let current else { return }
+            Task {
+                do {
+                    try await model.sendChat(rest, machineID: current.ref.machineID, paneID: current.pane)
+                    say("chat-send ok")
+                } catch {
+                    say("chat-send failed \(error)")
+                }
+            }
+        case "type":
+            guard let current else { return }
+            let terminal = model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane)
+            Task {
+                guard await terminal.readyToType() else { return say("type failed: not attached") }
+                terminal.type(rest.replacingOccurrences(of: "<CR>", with: "\r").replacingOccurrences(of: "<DOWN>", with: "\u{1b}[B").replacingOccurrences(of: "<ESC>", with: "\u{1b}"))
+            }
+        case "focus":
+            if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).focus() }
+        case "theme":
+            model.settings.themeMode = rest
+        case "dump":
+            dump()
+        default:
+            say("unknown \(line)")
+        }
+    }
+
+    /// Writes what the app knows and shows.
+    private func dump() {
+        guard let model else { return }
+        var lines = ["--- dump"]
+        for machine in model.machines {
+            lines.append("machine \(machine.name) host=\(machine.sshHost ?? "") phase=\(model.session(machine.id)?.phase.isConnected == true ? "connected" : model.statusText(machine)) terminals=\(model.session(machine.id)?.terminals.count ?? 0)")
+        }
+        for project in model.projects {
+            lines.append("project \(project.name): " + project.spaces.map { "\($0.space.name)(\($0.space.tabs.count) tabs)" }.joined(separator: ", "))
+        }
+        lines.append("agents=\(model.agents.count) needsYou=\(model.needsYouCount) sheet=\(model.sheet?.id ?? "none")")
+        if let current, let space = model.space(current.ref) {
+            let terminal = model.terminal(machineID: current.ref.machineID, paneID: current.pane)
+            let grid = model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).gridSize
+            lines.append("showing space=\(space.name) tab=\(current.tab.name) panes=\(current.tab.root.paneIDs.count) terminal=\(terminal?.address ?? "none") size=\(terminal?.cols ?? 0)x\(terminal?.rows ?? 0) view=\(grid.cols)x\(grid.rows)")
+            let chat = model.isChat(machineID: current.ref.machineID, paneID: current.pane)
+            let feed = model.chatFeed(machineID: current.ref.machineID, paneID: current.pane)
+            let composer = model.chatComposer(machineID: current.ref.machineID, paneID: current.pane)
+            lines.append("chat=\(chat) items=\(feed?.items.count ?? 0) state=\(terminal?.agentState.map { "\($0)" } ?? "none") draft=[\(composer.draft)] rows=\(composer.suggestions.map(\.title).prefix(5).joined(separator: ","))")
+        } else {
+            lines.append("showing nothing")
+        }
+        say(lines.joined(separator: "\n"))
+    }
+}
+#endif

@@ -25,6 +25,17 @@ public enum MachineTarget: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// The shell line that starts the conversation with Core on a remote machine.
+public enum CoreCommand {
+    /// The line for a Core session; nil or empty means the machine's default session.
+    public static func connectLine(session: String?) -> String {
+        // A non-interactive remote shell often lacks ~/.local/bin, where Core installs itself.
+        var line = "PATH=\"$HOME/.local/bin:$PATH\"; "
+        if let session, !session.isEmpty { line += "HC_SESSION='\(session)' " }
+        return line + "exec hc connect"
+    }
+}
+
 #if os(macOS)
 /// Builds the process that carries Core's protocol for a target.
 public enum TransportFactory {
@@ -47,17 +58,13 @@ public enum TransportFactory {
     /// The `ssh` arguments for a remote Core. BatchMode makes `ssh` fail instead of asking a
     /// question nobody can see; the keep-alive options find a dead line in under a minute.
     public static func sshArguments(host: String, session: String?, extraOptions: [String] = []) -> [String] {
-        // A non-interactive remote shell often lacks ~/.local/bin, where Core installs itself.
-        var line = "PATH=\"$HOME/.local/bin:$PATH\"; "
-        if let session, !session.isEmpty { line += "HC_SESSION='\(session)' " }
-        line += "exec hc connect"
         return [
             "-T",
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
-        ] + extraOptions + [host, line]
+        ] + extraOptions + [host, CoreCommand.connectLine(session: session)]
     }
 
     /// Creates the transport for a target. Throws `ConnectFailure.coreMissing` when this Mac

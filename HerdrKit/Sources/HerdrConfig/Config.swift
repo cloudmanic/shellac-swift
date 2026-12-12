@@ -21,7 +21,13 @@ public struct HerdrPaths: Sendable {
         } else if let override = ProcessInfo.processInfo.environment["HERDR_PLUS_HOME"], !override.isEmpty {
             self.root = URL(fileURLWithPath: (override as NSString).expandingTildeInPath)
         } else {
+            #if os(macOS)
             self.root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".herdr-plus")
+            #else
+            // An iOS app has no home folder of its own to show; its files live in its container.
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            self.root = base.appendingPathComponent("herdr-plus")
+            #endif
         }
     }
 
@@ -54,6 +60,11 @@ public struct MachineConfig: Codable, Equatable, Identifiable, Sendable {
     /// What the other machines give `ssh` to reach this one, when it is not `sshHost`.
     /// An alias in this Mac's SSH settings often means nothing on another machine.
     public var linkAddress: String?
+    /// The account to sign in as, for a device that signs in by itself. The Mac leaves this
+    /// to its own SSH settings.
+    public var user: String?
+    /// The SSH port, when it is not 22.
+    public var port: Int?
 
     /// Describes a machine.
     public init(id: String = UUID().uuidString.lowercased(), name: String, sshHost: String?, session: String? = nil) {
@@ -179,10 +190,15 @@ public struct ConfigStore: Sendable {
     /// Saves settings.
     public func save(_ settings: AppSettings) { write(settings, to: settingsURL) }
 
-    /// The saved machines. On first run this is just this Mac.
+    /// The saved machines. On first run this is just this Mac. A device that cannot run Core
+    /// itself starts with none.
     public func loadMachines() -> [MachineConfig] {
         if let machines = read([MachineConfig].self, from: machinesURL) { return machines }
+        #if os(macOS)
         return [MachineConfig(id: "local", name: "This Mac", sshHost: nil)]
+        #else
+        return []
+        #endif
     }
 
     /// Saves the machine list.

@@ -7,3 +7,4 @@ DerivedData/
 .playwright/
 .playwright-cli/
 dist/
+build-ios/

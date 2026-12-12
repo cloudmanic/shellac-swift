@@ -117,6 +117,14 @@ extension Metrics {
     )
 }
 
+extension Metrics {
+    /// The sizes for a screen that is touched: larger text, and rows a finger can hit.
+    public static let touch = Metrics(
+        cornerRadius: 12, smallCornerRadius: 8, spacing: 10, sidebarRowHeight: 52,
+        tabBarHeight: 44, paneGap: 1, panePadding: 4, uiFontSize: 16
+    )
+}
+
 extension Theme {
     /// The built-in light look.
     public static let light = Theme(
