@@ -150,6 +150,69 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(try read(conversation: nil, offset: 0)?.session, "conv-2")
     }
 
+    /// The read leaves out the pictures a tool returned, keeps a picture the person sent,
+    /// sends only the end of a long file, and starts again when the app is far behind.
+    /// The pictures of one tool are then read by themselves.
+    func testReadScriptLeavesToolPicturesOut() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("shellac-chat-\(UUID().uuidString)")
+        let sessions = home.appendingPathComponent(".claude/sessions"), project = home.appendingPathComponent(".claude/projects/-tmp-app")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        /// Runs a shell line the way the machine would and returns what it printed.
+        func run(_ line: String) throws -> String {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", line]
+            process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+            process.standardOutput = pipe
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return String(decoding: data, as: UTF8.self)
+        }
+
+        let shot = String(repeating: "iVBORw0KGgo+/A9B", count: 40_000)
+        let filler = String(repeating: "x", count: 900)
+        let old = (0..<700).map { #"{"parentUuid":null,"type":"assistant","uuid":"old\#($0)","message":{"role":"assistant","content":[{"type":"text","text":"\#(filler)"}]}}"# }
+        let use = #"{"parentUuid":null,"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_9","name":"Read","input":{"file_path":"/tmp/shot.png"}}]}}"#
+        let result = #"{"parentUuid":"a1","type":"user","uuid":"u1","message":{"role":"user","content":[{"tool_use_id":"toolu_9","type":"tool_result","content":[{"type":"image","source":{"type":"base64","data":"\#(shot)","media_type":"image/png"}}]}]},"toolUseResult":{"type":"image","file":{"base64":"\#(shot)","type":"image/png"}}}"#
+        let sent = #"{"parentUuid":null,"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}},{"type":"text","text":"Look at this."}]}}"#
+        let text = (old + [use, result, sent]).joined(separator: "\n") + "\n"
+        try #"{"pid":4242,"sessionId":"conv-1"}"#.write(to: sessions.appendingPathComponent("4242.json"), atomically: true, encoding: .utf8)
+        try text.write(to: project.appendingPathComponent("conv-1.jsonl"), atomically: true, encoding: .utf8)
+
+        let first = try XCTUnwrap(ChatFeed.parse(try run(ChatFeed.script(pid: 4242, conversation: nil, offset: 0))))
+        XCTAssertTrue(first.full)
+        XCTAssertEqual(first.size, text.utf8.count)
+        XCTAssertLessThanOrEqual(first.body.utf8.count, ChatFeed.firstSendBytes)
+        XCTAssertFalse(first.body.contains("iVBORw0KGgo"), "a tool's picture was sent")
+        XCTAssertTrue(first.body.contains("aGVsbG8="), "the person's picture was left out")
+
+        var transcript = ClaudeTranscript()
+        transcript.ingest(text: first.body)
+        let tools = transcript.items.compactMap { item -> ToolCall? in if case .tool(let call) = item.kind { return call } else { return nil } }
+        XCTAssertEqual(tools.map(\.picturesLeftOut), [1])
+        XCTAssertEqual(tools.first?.images.count, 0)
+        XCTAssertEqual(tools.first?.result, "")
+        XCTAssertEqual(transcript.items.last?.kind, .user("Look at this."))
+        XCTAssertFalse(transcript.items.contains { $0.id == "old0" }, "the start of a long file was sent")
+
+        // A little behind reads only what is new. Far behind reads the end again.
+        let near = try XCTUnwrap(ChatFeed.parse(try run(ChatFeed.script(pid: 4242, conversation: "conv-1", offset: text.utf8.count - sent.utf8.count - 1))))
+        XCTAssertEqual(near, ChatChunk(session: "conv-1", size: text.utf8.count, full: false, body: sent + "\n"))
+        let far = try XCTUnwrap(ChatFeed.parse(try run(ChatFeed.script(pid: 4242, conversation: "conv-1", offset: 0))))
+        XCTAssertEqual(far.full, text.utf8.count > ChatFeed.catchUpBytes)
+
+        let line = try run(try XCTUnwrap(ChatFeed.pictureScript(conversation: "conv-1", tool: "toolu_9")))
+        XCTAssertLessThan(line.utf8.count, shot.utf8.count + 2000, "the second copy of the picture was sent")
+        let pictures = ClaudeTranscript.pictures(inLine: line, tool: "toolu_9")
+        XCTAssertEqual(pictures.count, 1)
+        XCTAssertEqual(pictures.first?.data, Data(base64Encoded: shot))
+        XCTAssertNil(ChatFeed.pictureScript(conversation: "conv-1", tool: "x'; rm -rf ~; '"))
+    }
+
     /// A picture a tool returned is kept as a picture, not as a word in its place.
     func testToolResultPictures() {
         let rows = [

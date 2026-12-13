@@ -23,6 +23,8 @@ public struct ToolCall: Equatable, Sendable {
     public var result: String?
     /// The pictures the tool returned, such as a picture file it read.
     public var images: [ChatImage] = []
+    /// How many pictures the tool returned that were not sent with the conversation.
+    public var picturesLeftOut = 0
     public var failed: Bool
 
     /// Builds a tool call that has not returned yet.

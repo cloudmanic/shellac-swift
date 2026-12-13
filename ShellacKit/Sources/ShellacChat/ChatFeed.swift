@@ -50,9 +50,17 @@ public final class ChatFeed: ObservableObject {
     /// How long to wait between reads. Shorter while the agent works, so its words appear sooner.
     public var interval: TimeInterval = 1.0
 
-    /// How much of the end of a long conversation is read at first. Older entries are left out
-    /// so that opening the view is quick on a slow link.
-    nonisolated static let firstReadBytes = 1_500_000
+    /// How much of the end of the file the first read looks at.
+    nonisolated static let firstWindowBytes = 6_000_000
+    /// How much the first read sends, counted from the end. Older entries are left out so
+    /// that opening the view is quick on a slow link.
+    nonisolated static let firstSendBytes = 500_000
+    /// The most new text a later read takes. More means the app was away for a long time,
+    /// and then the end is read again like the first time.
+    nonisolated static let catchUpBytes = 3_000_000
+
+    /// The pictures already fetched, by tool call.
+    private var pictures: [String: [ChatImage]] = [:]
 
     /// The views that show this feed now.
     private var watchers: Set<UUID> = []
@@ -106,7 +114,19 @@ public final class ChatFeed: ObservableObject {
         status = AgentStatus()
         conversation = nil
         offset = 0
+        pictures = [:]
         phase = .loading
+    }
+
+    /// Reads the pictures one tool returned. The regular reads leave them out, because
+    /// they are large and show only when the tool's row is open.
+    public func pictures(forTool id: String) async -> [ChatImage] {
+        if let have = pictures[id] { return have }
+        guard let conversation, let line = Self.pictureScript(conversation: conversation, tool: id),
+              let result = try? await session.exec(line: line, timeout: 20) else { return [] }
+        let found = ClaudeTranscript.pictures(inLine: result.stdoutText, tool: id)
+        if !found.isEmpty { pictures[id] = found }
+        return found
     }
 
     /// Does one read and returns how long to wait before the next one.
@@ -147,24 +167,34 @@ public final class ChatFeed: ObservableObject {
 
     /// The shell line that reads the file. It finds the conversation from the agent's process
     /// record, then prints a header and the lines. The record also names the conversations
-    /// the agent had before, so only the first `sessionId` in it is the current one. Only lines that can be chat entries are
-    /// sent, because the file also holds large records the view never shows. A line can hold
-    /// a whole picture, so lines are only cut when they are far larger than a picture gets.
+    /// the agent had before, so only the first `sessionId` in it is the current one. Only
+    /// lines that can be chat entries are sent. The pictures a tool returned are emptied,
+    /// because the file holds each one twice and one screenshot is larger than a whole
+    /// turn of text. A line can hold a picture the person sent, so lines are only cut when
+    /// they are far larger than a picture gets.
     nonisolated static func script(pid: Int, conversation: String?, offset: Int) -> String {
         let known = conversation ?? "-"
-        let pick = #"grep -E '^\{"parentUuid"|^\{"type":"(user|assistant)"' | cut -c1-6000000"#
+        let pick = #"grep -E '^\{"parentUuid"|^\{"type":"(user|assistant)"' | sed -E '/"type":"tool_result"/s~"(data|base64)":"[A-Za-z0-9+/=]*"~"\1":""~g' | cut -c1-6000000"#
         return """
         s=$(grep -o '"sessionId" *: *"[^"]*"' "$HOME/.claude/sessions/\(pid).json" 2>/dev/null | head -1 | sed 's/.*"\\([^"]*\\)"$/\\1/'); \
         if [ -z "$s" ]; then echo "HPCHAT - 0 full"; exit 0; fi; \
         f=$(ls -t "$HOME"/.claude/projects/*/"$s".jsonl 2>/dev/null | head -1); \
         if [ -z "$f" ]; then echo "HPCHAT $s 0 full"; exit 0; fi; \
         sz=$(wc -c < "$f" | tr -d ' '); \
-        if [ "$s" = "\(known)" ] && [ "$sz" -ge \(offset) ]; then \
+        if [ "$s" = "\(known)" ] && [ "$sz" -ge \(offset) ] && [ $((sz - \(offset))) -le \(catchUpBytes) ]; then \
         echo "HPCHAT $s $sz more"; tail -c +\(offset + 1) "$f" | head -c $((sz - \(offset))) | \(pick); \
         else \
-        echo "HPCHAT $s $sz full"; tail -c \(firstReadBytes) "$f" | head -c \(firstReadBytes) | \(pick); \
+        echo "HPCHAT $s $sz full"; tail -c \(firstWindowBytes) "$f" | head -c \(firstWindowBytes) | \(pick) | tail -c \(firstSendBytes); \
         fi; exit 0
         """
+    }
+
+    /// The shell line that prints the record with one tool's result, pictures included.
+    /// Nil when a name has a character that a conversation or a tool call never has.
+    nonisolated static func pictureScript(conversation: String, tool: String) -> String? {
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        guard !conversation.isEmpty, !tool.isEmpty, (conversation + tool).unicodeScalars.allSatisfy(plain.contains) else { return nil }
+        return #"f=$(ls -t "$HOME"/.claude/projects/*/"\#(conversation)".jsonl 2>/dev/null | head -1); if [ -n "$f" ]; then grep -F -m 1 '"tool_use_id":"\#(tool)"' "$f" | sed -E 's~"base64":"[A-Za-z0-9+/=]*"~"base64":""~g' | cut -c1-6000000; fi; exit 0"#
     }
 
     /// Splits what the shell line printed into its header and the lines after it.

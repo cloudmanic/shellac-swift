@@ -132,6 +132,21 @@ extension EnvironmentValues {
     }
 }
 
+/// Fetches the pictures one tool returned. They are not sent with the conversation.
+typealias ToolPictures = @MainActor @Sendable (String) async -> [ChatImage]
+
+private struct ToolPicturesKey: EnvironmentKey {
+    static let defaultValue: ToolPictures? = nil
+}
+
+extension EnvironmentValues {
+    /// How a tool's row gets its pictures, or nil where there is no conversation to ask.
+    var toolPictures: ToolPictures? {
+        get { self[ToolPicturesKey.self] }
+        set { self[ToolPicturesKey.self] = newValue }
+    }
+}
+
 extension Theme {
     /// The one neutral fill of the chat: the text color, very thin. A dark theme needs a
     /// little more of it to show.

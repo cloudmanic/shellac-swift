@@ -96,7 +96,7 @@ struct ToolRow: View {
 
     /// True when there is more to show than the one line.
     private var hasBody: Bool {
-        !call.detail.isEmpty || !(call.removed ?? "").isEmpty || !(call.added ?? "").isEmpty || !(call.result ?? "").isEmpty || !call.images.isEmpty
+        !call.detail.isEmpty || !(call.removed ?? "").isEmpty || !(call.added ?? "").isEmpty || !(call.result ?? "").isEmpty || !call.images.isEmpty || call.picturesLeftOut > 0
     }
 
     /// True when the summary is a sentence and not a path, a pattern or a command. A
@@ -201,7 +201,11 @@ struct ToolGroup: View {
 struct ToolDetail: View {
     @Environment(\.theme) private var theme
     @Environment(\.chat) private var chat
+    @Environment(\.toolPictures) private var fetchPictures
     let call: ToolCall
+    /// The tool's pictures, fetched when this row opened.
+    @State private var fetched: [ChatImage] = []
+    @State private var fetching = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: chat.u(0.5)) {
@@ -219,10 +223,27 @@ struct ToolDetail: View {
             if let result = call.result, !result.isEmpty, call.failed || !(call.name == "Edit" || call.name == "Write") {
                 CodePanel(text: result, title: call.failed ? "Error" : "Output", maxLines: 12, tint: call.failed ? theme.status.error : nil)
             }
-            ForEach(call.images, id: \.id) { picture in
+            ForEach(call.images.isEmpty ? fetched : call.images, id: \.id) { picture in
                 if let image = ChatPicture.decoded(picture) { ChatPicture(image: image) }
             }
+            if fetching {
+                HStack(spacing: chat.u(0.4)) {
+                    ProgressView().controlSize(.small).tint(SwiftUI.Color(theme.interface.textSecondary))
+                    Text("Loading picture…")
+                }
+                .font(.system(size: chat.smallSize))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+            }
         }
+        .task { await loadPictures() }
+    }
+
+    /// Fetches the pictures that the read of the conversation left out.
+    private func loadPictures() async {
+        guard call.images.isEmpty, call.picturesLeftOut > 0, fetched.isEmpty, let fetchPictures else { return }
+        fetching = true
+        fetched = await fetchPictures(call.id)
+        fetching = false
     }
 
     /// The header of the input, in the word that fits the tool.

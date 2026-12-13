@@ -107,6 +107,7 @@ struct ChatPaneView: View {
         .background(SwiftUI.Color(theme.interface.content))
         .font(.system(size: theme.metrics.uiFontSize))
         .environment(\.chat, chat)
+        .environment(\.toolPictures, { [feed] id in await feed.pictures(forTool: id) })
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.openURL, OpenURLAction { url in
             model.openLink(url)

@@ -107,7 +107,8 @@ public struct ClaudeTranscript: TranscriptReader {
                 guard let toolID = block["tool_use_id"]?.stringValue, let index = toolIndex[toolID],
                       case .tool(var call) = items[index].kind else { continue }
                 call.images = Self.resultImages(block["content"], id: toolID)
-                call.result = Self.cut(Self.resultText(block["content"], namesPictures: call.images.isEmpty))
+                call.picturesLeftOut = Self.picturesLeftOut(block["content"])
+                call.result = Self.cut(Self.resultText(block["content"], namesPictures: call.images.isEmpty && call.picturesLeftOut == 0))
                 call.failed = block["is_error"]?.boolValue == true
                 items[index].kind = .tool(call)
             default:
@@ -199,6 +200,21 @@ public struct ClaudeTranscript: TranscriptReader {
                   let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters), !data.isEmpty else { return nil }
             return ChatImage(id: "\(id)-\(index)", data: data, mediaType: part["source"]?["media_type"]?.stringValue ?? "image/png")
         }
+    }
+
+    /// How many pictures a tool's result names without their data. The read of the
+    /// conversation empties them, and the view fetches them when it shows them.
+    static func picturesLeftOut(_ content: JSONValue?) -> Int {
+        (content?.arrayValue ?? []).filter { $0["type"]?.stringValue == "image" && ($0["source"]?["data"]?.stringValue ?? "").isEmpty }.count
+    }
+
+    /// The pictures of one tool's result, from the line of the file that holds it.
+    public static func pictures(inLine line: String, tool: String) -> [ChatImage] {
+        guard let data = line.data(using: .utf8), let record = try? JSONDecoder().decode(JSONValue.self, from: data) else { return [] }
+        for block in record["message"]?["content"]?.arrayValue ?? [] where block["tool_use_id"]?.stringValue == tool {
+            return resultImages(block["content"], id: tool)
+        }
+        return []
     }
 
     // MARK: - Text helpers
