@@ -42,6 +42,8 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     let machineID: String
     let paneID: String
     let view: PaneTerminalView
+    /// The bar above this terminal's keyboard.
+    private let keyBar: TerminalKeyBar
     /// The newest place on screen that was made for this terminal.
     weak var host: UIView?
     private weak var model: MobileModel?
@@ -68,6 +70,9 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         var options = TerminalOptions.default
         options.scrollback = min(model.settings.scrollbackLines, 2000)
         view = PaneTerminalView(frame: .zero, font: nil, options: options)
+        keyBar = TerminalKeyBar(terminal: view, theme: model.theme)
+        view.inputAccessoryView = keyBar
+        keyBar.refresh()
         super.init()
         view.terminalDelegate = self
         view.onFocus = { [weak self] in
@@ -95,6 +100,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
             return SwiftTerm.Color(red: UInt16(c.r * 65535), green: UInt16(c.g * 65535), blue: UInt16(c.b * 65535))
         })
         view.keyboardAppearance = model.theme.isDark ? .dark : .light
+        keyBar.apply(theme: model.theme)
         let font = UIFont.monospacedSystemFont(ofSize: CGFloat(model.settings.terminalFontSize), weight: .regular)
         if view.font != font { view.font = font }
     }
@@ -234,6 +240,11 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         generation += 1
         detach()
         view.removeFromSuperview()
+    }
+
+    /// Puts the keyboard away, for tests.
+    func unfocus() {
+        _ = view.resignFirstResponder()
     }
 
     /// Gives the terminal the keyboard.

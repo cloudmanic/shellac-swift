@@ -122,6 +122,10 @@ final class DebugBridge {
             }
         case "focus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).focus() }
+        case "unfocus":
+            if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).unfocus() }
+        case "terminal-keys":
+            TerminalKeyBar.keysShown = rest == "on"
         case "theme":
             model.settings.themeMode = rest
         case "sidebar":
