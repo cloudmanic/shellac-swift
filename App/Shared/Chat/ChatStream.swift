@@ -20,11 +20,22 @@ struct ChatStream: View {
     let loading: Bool
     let working: Bool
 
+    /// The oldest row on show, after the person asked for earlier rows. Nil shows the newest rows.
+    @State private var oldest: String?
+
+    /// How many rows the list starts with, and how many more each request for earlier rows
+    /// adds. Every row on show is built at once, so the count is kept small.
+    private static let page = 60
+
     var body: some View {
-        let rows = ChatEntry.rows(from: items)
+        let all = ChatEntry.rows(from: items)
+        let start = oldest.flatMap { id in all.firstIndex { $0.id == id } } ?? max(0, all.count - Self.page)
+        let rows = Array(all[start...])
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // Not a lazy stack: a lazy stack that is held at its bottom shows a long
+                // conversation as an empty list until the person scrolls.
+                VStack(alignment: .leading, spacing: 0) {
                     if loading {
                         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the conversation…") }
                             .font(.system(size: chat.b))
@@ -33,6 +44,13 @@ struct ChatStream: View {
                         Text("No messages yet. Type below to start.")
                             .font(.system(size: chat.b))
                             .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    }
+                    if start > 0, let first = rows.first {
+                        earlier { 
+                            oldest = all[max(0, start - Self.page)].id
+                            // The row the person was at stays where it is; the earlier rows go above it.
+                            DispatchQueue.main.async { proxy.scrollTo(first.id, anchor: .top) }
+                        }
                     }
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         ChatEntryRow(entry: row)
@@ -43,7 +61,7 @@ struct ChatStream: View {
                             .padding(.top, chat.gap(after: index > 0 ? .person : rows.last.map(Self.kind), before: .person))
                     }
                     if working {
-                        WorkingLine(since: Self.asked(rows, waiting: !pending.isEmpty))
+                        WorkingLine(since: Self.asked(all, waiting: !pending.isEmpty))
                             .padding(.top, chat.gap(after: pending.isEmpty ? rows.last.map(Self.kind) : .person, before: .working))
                     }
                     // The room under the last row, which is also the place to scroll to.
@@ -55,8 +73,6 @@ struct ChatStream: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
-            .onAppear { settle(proxy) }
-            .onChange(of: loading) { _, now in if !now { settle(proxy) } }
             .onChange(of: pending.count) { old, new in
                 // A message the person just sent is always brought into view.
                 if new > old { withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(Self.end, anchor: .bottom) } }
@@ -71,16 +87,20 @@ struct ChatStream: View {
         .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
     }
 
+    /// The button above the oldest row on show, which brings the rows before it.
+    private func earlier(_ show: @escaping () -> Void) -> some View {
+        Button(action: show) {
+            Label("Show earlier messages", systemImage: "arrow.up")
+                .font(.system(size: chat.smallSize, weight: .medium))
+                .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     /// The name of the place under the last row.
     private static let end = "end"
-
-    /// Puts the last row in view. A long conversation is laid out from guessed heights, so
-    /// the first place the list stops at can be a little short of its end.
-    private func settle(_ proxy: ScrollViewProxy) {
-        for wait in [0.05, 0.3] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { proxy.scrollTo(Self.end, anchor: .bottom) }
-        }
-    }
 
     /// A message on its way to the agent: faded until the agent's conversation shows it.
     private func waiting(_ message: PendingMessage) -> some View {
