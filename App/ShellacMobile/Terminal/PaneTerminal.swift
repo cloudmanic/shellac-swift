@@ -16,11 +16,20 @@ import UIKit
 final class PaneTerminalView: TerminalView {
     var onMoveToWindow: (() -> Void)?
     var onFocus: (() -> Void)?
+    var onPastePictures: (([UIImage]) -> Void)?
 
     /// The view only knows its real size once it is on screen, which is when it can attach.
     override func didMoveToWindow() {
         super.didMoveToWindow()
         onMoveToWindow?()
+    }
+
+    /// Pastes text as usual. A picture cannot be typed into a terminal, so it is handed to
+    /// the owner, which puts it on the terminal's machine and types its path.
+    override func paste(_ sender: Any?) {
+        guard ClipboardPictures.waiting else { return super.paste(sender) }
+        let pictures = ClipboardPictures.take()
+        if !pictures.isEmpty { onPastePictures?(pictures) }
     }
 
     /// Reports that the person is now typing in this pane.
@@ -80,6 +89,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
             self.model?.paneFocused(machineID: self.machineID, paneID: self.paneID)
             self.stream?.setFocus(true)
         }
+        view.onPastePictures = { [weak self] pictures in self?.pastePictures(pictures) }
         view.onMoveToWindow = { [weak self] in
             // Layout runs after the view is added, so the size is only right on the next turn.
             DispatchQueue.main.async { self?.screenChanged() }
@@ -277,6 +287,21 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         guard let stream else { return false }
         stream.send(Data(("\u{1b}[200~" + text + "\u{1b}[201~").utf8))
         return true
+    }
+
+    /// Puts pasted pictures on the terminal's machine and types the path of each one. An
+    /// agent takes a picture's path as the picture, and a shell can use the path in a command.
+    private func pastePictures(_ pictures: [UIImage]) {
+        guard let session = model?.session(machineID), let address = attachedAddress else { return }
+        let files = pictures.compactMap { ChatAttachment.make(image: $0) }
+        Task { @MainActor in
+            for file in files {
+                guard let path = try? await session.putFile(terminal: address, name: file.name, data: file.data) else { continue }
+                self.stream?.send(Data((path + " ").utf8))
+                // An agent reads the picture file before it takes the next key.
+                try? await Task.sleep(nanoseconds: 700_000_000)
+            }
+        }
     }
 
     /// Presses Control-U, which empties the program's input line. False when the terminal is

@@ -9,6 +9,7 @@
 #if DEBUG
 import Foundation
 import ShellacKit
+import UIKit
 
 /// Lets a test drive the app in the simulator, which has no way to tap from a script. The
 /// test writes one command per line to `cache/debug-commands` in the app's files, and reads
@@ -122,6 +123,17 @@ final class DebugBridge {
             }
         case "focus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).focus() }
+        case "clipboard-picture":
+            // Puts a small picture on the clipboard, to test Paste.
+            let size = CGSize(width: 240, height: 160)
+            UIPasteboard.general.image = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.systemTeal.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIColor.systemYellow.setFill()
+                context.fill(CGRect(x: 30, y: 30, width: 80, height: 60))
+            }
+        case "clipboard-text":
+            UIPasteboard.general.string = rest
         case "unfocus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).unfocus() }
         case "terminal-keys":

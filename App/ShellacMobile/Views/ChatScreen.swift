@@ -30,7 +30,8 @@ struct ChatScreen: View {
     @State private var width: CGFloat = 390
     /// This view's name at the conversation reader, which reads while any view shows it.
     @State private var watcher = UUID()
-    @FocusState private var composing: Bool
+    /// True while the message box has the keyboard.
+    @State private var composing = false
 
     /// The sizes of the chat for this pane.
     private var chat: ChatMetrics { ChatMetrics(theme: theme, mac: false, width: width) }
@@ -143,14 +144,8 @@ struct ChatScreen: View {
                     }
                     .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
                     .accessibilityLabel("Add a Picture")
-                    TextField("Message Claude Code", text: $input.draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: chat.b))
-                        .lineLimit(1...6)
-                        .focused($composing)
-                        .submitLabel(.send)
-                        .onSubmit(send)
-                        .autocorrectionDisabled(input.draft.hasPrefix("/"))
+                    MessageField(text: $input.draft, focused: $composing, placeholder: "Message Claude Code", size: chat.b, theme: theme,
+                                 literal: input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach)
                         .padding(.vertical, max(4, (44 - chat.lineHeight) / 2))
                     SendButton(ready: ready, working: terminal.agentState == .working, send: send) {
                         model.interruptAgent(machineID: machineID, paneID: paneID)
@@ -217,6 +212,13 @@ struct ChatScreen: View {
         }
         sendError = refused == 0 ? nil : "A picture could not be read."
         picked = []
+    }
+
+    /// Adds pictures pasted from the clipboard to the message.
+    private func attach(_ pictures: [UIImage]) {
+        let made = pictures.compactMap { ChatAttachment.make(image: $0) }
+        input.attachments.append(contentsOf: made)
+        sendError = made.count == pictures.count ? nil : "A picture could not be read."
     }
 
     /// Shown when the terminal does not run an agent this view can read.

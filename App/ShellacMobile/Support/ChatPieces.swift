@@ -30,10 +30,16 @@ struct ChatAttachment: Identifiable, Equatable {
     /// so a large picture is made smaller and sent as a JPEG.
     static func make(data: Data) -> ChatAttachment? {
         guard let image = UIImage(data: data) else { return nil }
+        return make(image: image, bytes: data.count)
+    }
+
+    /// Builds an attachment from a picture. `bytes` is the size of the picture's file, and
+    /// nil for a picture with no file, such as one from the clipboard.
+    static func make(image: UIImage, bytes: Int? = nil) -> ChatAttachment? {
         let stamp = Int(Date().timeIntervalSince1970 * 1000) % 100_000_000
         let name = "image-\(stamp)-\(Int.random(in: 100...999))"
         let longest = max(image.size.width, image.size.height) * image.scale
-        if data.count <= 1_500_000, longest <= 2400, let png = image.pngData(), png.count <= sizeLimit {
+        if (bytes ?? 0) <= 1_500_000, longest <= 2400, let png = image.pngData(), png.count <= (bytes == nil ? 1_500_000 : sizeLimit) {
             return ChatAttachment(name: name + ".png", data: png, image: image)
         }
         let scale = min(1, 2400 / max(longest, 1))

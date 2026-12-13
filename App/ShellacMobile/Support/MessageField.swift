@@ -1,0 +1,157 @@
+//
+// MessageField.swift
+// Shellac
+//
+// Created on 2026-12-13.
+// Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import ShellacKit
+import SwiftUI
+import UIKit
+
+/// The pictures on the clipboard.
+enum ClipboardPictures {
+    /// True when Paste gives pictures. Text wins when the clipboard holds both, so that
+    /// text pastes as text.
+    static var waiting: Bool {
+        let board = UIPasteboard.general
+        return board.hasImages && !board.hasStrings
+    }
+
+    /// The pictures, at most as many as one message takes.
+    static func take() -> [UIImage] {
+        Array((UIPasteboard.general.images ?? []).prefix(4))
+    }
+}
+
+/// The text view of the message box. The system's text view offers Paste only for text;
+/// this one also offers it for a picture and hands the picture to its owner.
+final class PictureTextView: UITextView {
+    var onPictures: (([UIImage]) -> Void)?
+    /// The words shown while the box is empty.
+    let hint = UILabel()
+
+    /// Offers Paste when the clipboard holds a picture.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), ClipboardPictures.waiting { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// Pastes text as usual, and hands over pictures.
+    override func paste(_ sender: Any?) {
+        guard ClipboardPictures.waiting else { return super.paste(sender) }
+        let pictures = ClipboardPictures.take()
+        if !pictures.isEmpty { onPictures?(pictures) }
+    }
+
+    /// Keeps the hint over the first line of text.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        hint.frame = CGRect(x: 0, y: 0, width: bounds.width, height: font?.lineHeight ?? bounds.height)
+    }
+}
+
+/// The box a message is typed in: it grows with the text up to a few lines, sends on
+/// Return, and takes a pasted picture.
+struct MessageField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    let placeholder: String
+    let size: CGFloat
+    let theme: Theme
+    /// True while a command is typed, when the keyboard must not correct the words.
+    let literal: Bool
+    let onSubmit: () -> Void
+    let onPictures: ([UIImage]) -> Void
+
+    /// The most lines the box shows before its text scrolls.
+    private static let mostLines: CGFloat = 6
+
+    /// Makes the object that takes the text view's reports.
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    /// Builds the text view with no padding of its own, so the owner sets the spacing.
+    func makeUIView(context: Context) -> PictureTextView {
+        let view = PictureTextView()
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.returnKeyType = .send
+        view.isScrollEnabled = false
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.hint.text = placeholder
+        view.hint.isUserInteractionEnabled = false
+        view.addSubview(view.hint)
+        return view
+    }
+
+    /// Brings the text view in line with the app's state.
+    func updateUIView(_ view: PictureTextView, context: Context) {
+        context.coordinator.parent = self
+        view.onPictures = onPictures
+        // Text that is still being composed, such as with a Japanese keyboard, is left alone.
+        if view.text != text, view.markedTextRange == nil { view.text = text }
+        let font = UIFont.systemFont(ofSize: size)
+        if view.font != font { view.font = font }
+        view.hint.font = font
+        view.textColor = UIColor(SwiftUI.Color(theme.interface.textPrimary))
+        view.tintColor = UIColor(SwiftUI.Color(theme.interface.accent))
+        view.hint.textColor = UIColor(SwiftUI.Color(theme.interface.textSecondary).opacity(0.7))
+        view.hint.isHidden = !view.text.isEmpty
+        view.keyboardAppearance = theme.isDark ? .dark : .light
+        let correction: UITextAutocorrectionType = literal ? .no : .default
+        if view.autocorrectionType != correction {
+            view.autocorrectionType = correction
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
+        if focused, !view.isFirstResponder, view.window != nil {
+            DispatchQueue.main.async { _ = view.becomeFirstResponder() }
+        } else if !focused, view.isFirstResponder {
+            DispatchQueue.main.async { _ = view.resignFirstResponder() }
+        }
+    }
+
+    /// The height for the text, from one line to the most lines.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PictureTextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        let line = ceil(view.font?.lineHeight ?? size * 1.2)
+        let fit = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        let most = line * Self.mostLines
+        let scrolls = fit > most
+        if view.isScrollEnabled != scrolls { view.isScrollEnabled = scrolls }
+        return CGSize(width: width, height: min(max(fit, line), most))
+    }
+
+    /// Takes the text view's reports and passes them to the app.
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: MessageField
+
+        /// Binds the reports to one field.
+        init(_ parent: MessageField) { self.parent = parent }
+
+        /// The person typed, so the app's copy of the text follows.
+        func textViewDidChange(_ view: UITextView) {
+            (view as? PictureTextView)?.hint.isHidden = !view.text.isEmpty
+            if parent.text != view.text { parent.text = view.text }
+        }
+
+        /// Return sends the message. A phone has no other key for it.
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            guard text == "\n" else { return true }
+            parent.onSubmit()
+            return false
+        }
+
+        /// The box took the keyboard.
+        func textViewDidBeginEditing(_ view: UITextView) {
+            if !parent.focused { parent.focused = true }
+        }
+
+        /// The box gave the keyboard back.
+        func textViewDidEndEditing(_ view: UITextView) {
+            if parent.focused { parent.focused = false }
+        }
+    }
+}
