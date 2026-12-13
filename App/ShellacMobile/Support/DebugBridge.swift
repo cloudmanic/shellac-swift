@@ -66,6 +66,13 @@ final class DebugBridge {
         case "add-machine":
             guard words.count >= 4 else { return say("usage: add-machine NAME HOST USER PORT [SESSION]") }
             model.addMachine(name: words[0], host: words[1], user: words[2], port: Int(words[3]), session: words.count > 4 ? words[4] : nil)
+        case "machine-host":
+            // Points a machine at another host, such as one that never answers, to drop its line.
+            guard words.count == 2, var machine = model.machines.first(where: { $0.name == words[0] }) else { return say("usage: machine-host NAME HOST") }
+            machine.sshHost = words[1]
+            model.updateMachine(machine)
+        case "network":
+            model.debugNetwork(usable: rest != "off")
         case "remove-machines":
             model.machines.map(\.id).forEach(model.removeMachine)
         case "sign-in":
@@ -202,6 +209,7 @@ final class DebugBridge {
             lines.append("project \(project.name): " + project.spaces.map { "\($0.space.name)(\($0.space.tabs.count) tabs)" }.joined(separator: ", "))
         }
         lines.append("agents=\(model.agents.count) needsYou=\(model.needsYouCount) sheet=\(model.sheet?.id ?? "none")")
+        lines.append("banner offline=\(model.offline) reconnecting=\(model.reconnecting.count)")
         if let current, let space = model.space(current.ref) {
             let terminal = model.terminal(machineID: current.ref.machineID, paneID: current.pane)
             let grid = model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).gridSize

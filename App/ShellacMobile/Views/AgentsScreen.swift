@@ -38,6 +38,7 @@ struct AgentsScreen: View {
             .scrollContentBackground(.hidden)
             .background(SwiftUI.Color(theme.interface.sidebar))
             .navigationTitle("Agents")
+            .connectionBar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

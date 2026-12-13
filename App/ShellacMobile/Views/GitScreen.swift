@@ -42,12 +42,13 @@ struct GitScreen: View {
             }
             .background(SwiftUI.Color(theme.interface.content))
             .navigationTitle(space?.name ?? "Git")
+            .connectionBar(machineID: ref.machineID)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .navigationDestination(for: GitRoute.self) { route in
-                destination(route)
+                destination(route).connectionBar(machineID: ref.machineID)
             }
         }
         .modifier(PageSized())

@@ -122,6 +122,7 @@ private struct NoSpaceChosen: View {
                 .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .connectionBanner()
         .background(SwiftUI.Color(theme.interface.content))
         .toolbar {
             // The side strip has no system button for the list, so this one brings it back.

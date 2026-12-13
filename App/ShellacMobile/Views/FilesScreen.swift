@@ -27,6 +27,7 @@ struct FilesScreen: View {
             }
             .background(SwiftUI.Color(theme.interface.content))
             .navigationTitle(panel.root.map { ($0 as NSString).lastPathComponent } ?? "Files")
+            .connectionBar(machineID: ref.machineID)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $panel.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a file")
             .textInputAutocapitalization(.never)
@@ -35,7 +36,7 @@ struct FilesScreen: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .navigationDestination(isPresented: Binding(get: { panel.open != nil }, set: { if !$0 { panel.closeFile() } })) {
-                FileScreen(panel: panel)
+                FileScreen(panel: panel).connectionBar(machineID: ref.machineID)
             }
         }
         .modifier(PageSized())

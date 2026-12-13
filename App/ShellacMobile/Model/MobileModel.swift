@@ -71,11 +71,13 @@ struct AgentEntry: Identifiable {
 enum ChatSendError: LocalizedError {
     case agentIsAsking
     case terminalNotReady
+    case lineDown(machine: String)
 
     var errorDescription: String? {
         switch self {
         case .agentIsAsking: return "The agent is waiting for an answer. Answer it in the terminal first."
         case .terminalNotReady: return "The terminal is not connected yet. Try again in a moment."
+        case .lineDown(let machine): return "The connection to \(machine) is down. Shellac is reconnecting. Send it again when it is back."
         }
     }
 }
@@ -114,6 +116,17 @@ final class MobileModel: ObservableObject {
     @Published private(set) var setups: [String: MachineSetup] = [:]
     /// The machine list the person's devices share, or nil when this run does not share.
     private var cloud: MachineCloudStore?
+    /// True when the device has had no network for more than a moment.
+    @Published private(set) var offline = false
+    /// The machines whose line dropped more than a moment ago and that the app tries to get back.
+    @Published private(set) var reconnecting: Set<String> = []
+    /// When the network went away, or nil while there is one.
+    private var offlineSince: Date?
+    /// When each machine's line dropped, for the machines that are still trying to get it back.
+    private var droppedAt: [String: Date] = [:]
+    /// How long a problem must last before the banner shows it. A line that comes back at
+    /// once, as after the app returns to the screen, does not flash a banner.
+    private static let bannerDelay: TimeInterval = 2
 
     private var sessions: [String: MachineSession] = [:]
     private var stores: [String: LayoutStore] = [:]
@@ -164,11 +177,62 @@ final class MobileModel: ObservableObject {
     }
 
     /// Reacts to a network change: waiting machines retry now, connected ones are checked.
+    /// When the network goes away, the lines are checked at once, because a line does not
+    /// close by itself when the network under it is gone.
     private func networkChanged(signature: String, usable: Bool) {
         guard signature != lastPathSignature else { return }
         lastPathSignature = signature
-        guard usable else { return }
-        checkConnections(force: false)
+        if usable {
+            offlineSince = nil
+            checkConnections(force: false)
+        } else {
+            if offlineSince == nil { offlineSince = Date() }
+            sessions.values.forEach { $0.probe() }
+        }
+        linesChanged()
+    }
+
+    /// Works out what the connection banner shows. A problem shows only once it has lasted
+    /// `bannerDelay`, and goes away as soon as it is over.
+    private func linesChanged() {
+        let now = Date()
+        var dropped: [String: Date] = [:]
+        for machine in machines {
+            guard let session = sessions[machine.id], Self.isReconnecting(session) else { continue }
+            dropped[machine.id] = droppedAt[machine.id] ?? now
+        }
+        droppedAt = dropped
+        let shown = Set(dropped.filter { now.timeIntervalSince($0.value) >= Self.bannerDelay }.keys)
+        if shown != reconnecting { reconnecting = shown }
+        let showsOffline = offlineSince.map { now.timeIntervalSince($0) >= Self.bannerDelay } ?? false
+        if showsOffline != offline { offline = showsOffline }
+        // A problem that has not lasted long enough yet is looked at again when it has.
+        if shown.count < dropped.count || (offlineSince != nil && !showsOffline) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.bannerDelay) { [weak self] in self?.linesChanged() }
+        }
+    }
+
+    /// True when a machine was connected in this run, lost its line, and is trying to get it
+    /// back. A machine that was never reached, or that needs the person to fix something,
+    /// shows in the machine list instead.
+    private static func isReconnecting(_ session: MachineSession) -> Bool {
+        guard session.epoch > 0 else { return false }
+        switch session.phase {
+        case .connecting, .waiting(.unreachable, _), .waiting(.other, _): return true
+        default: return false
+        }
+    }
+
+    #if DEBUG
+    /// Acts as if the network went away or came back, so a test can see the banner.
+    func debugNetwork(usable: Bool) {
+        networkChanged(signature: usable ? "debug-up" : "debug-down", usable: usable)
+    }
+    #endif
+
+    /// Tries the machines in the banner again now, instead of waiting for the next attempt.
+    func retryLines() {
+        for id in reconnecting { sessions[id]?.reconnectNow() }
     }
 
     /// Notes when the app leaves the screen. iOS stops a hidden app after a short time, and
@@ -246,6 +310,12 @@ final class MobileModel: ObservableObject {
                 default: break
                 }
             }.store(in: &bag)
+        // The banner reads the session's phase, which holds the new value only after this
+        // change has been sent, so it is worked out on the next turn of the main queue.
+        session.$phase.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.linesChanged() }
+            .store(in: &bag)
         session.notices.sink { [weak self] notice in
             Task { @MainActor in self?.handle(notice, machineID: machine.id) }
         }.store(in: &bag)
@@ -272,6 +342,7 @@ final class MobileModel: ObservableObject {
         }
         chatFeeds = chatFeeds.filter { !$0.key.hasPrefix(machineID + "/") }
         chatComposers = chatComposers.filter { !$0.key.hasPrefix(machineID + "/") }
+        linesChanged()
     }
 
     /// Reacts to things a machine reports: a shell the person exited closes its pane, as any
@@ -577,6 +648,7 @@ final class MobileModel: ObservableObject {
     /// how the agent knows to attach it as a picture.
     func sendChat(_ text: String, attachments: [ChatAttachment] = [], machineID: String, paneID: String) async throws {
         guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { throw SessionError.notConnected }
+        guard session.phase == .connected else { throw ChatSendError.lineDown(machine: machine(machineID)?.name ?? "the machine") }
         // A paste would go into the agent's question and not into a new message.
         guard terminal.agentState != .blocked else { throw ChatSendError.agentIsAsking }
         let line = paneTerminal(machineID: machineID, paneID: paneID)

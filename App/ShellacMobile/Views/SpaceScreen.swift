@@ -36,7 +36,8 @@ struct SpaceScreen: View {
                 }
                 .background(SwiftUI.Color(theme.interface.window))
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
-                panes(of: tab)
+                VStack(spacing: 0) { panes(of: tab) }
+                    .connectionBanner(machineID: ref.machineID)
             }
         }
         .background(SwiftUI.Color(theme.interface.content))

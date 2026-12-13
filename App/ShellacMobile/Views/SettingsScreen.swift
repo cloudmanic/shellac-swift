@@ -56,6 +56,7 @@ struct SettingsScreen: View {
                 }
             }
             .navigationTitle("Settings")
+            .connectionBar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -179,6 +180,7 @@ struct AddMachineScreen: View {
             }
         }
         .navigationTitle("Add a Machine")
+        .connectionBar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if standsAlone {
@@ -231,6 +233,7 @@ struct MachineScreen: View {
             }
         }
         .navigationTitle(model.machine(machineID)?.name ?? "Machine")
+        .connectionBar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -100,6 +100,7 @@ public final class MachineSession: ObservableObject, Identifiable {
     /// closed, which happens after sleep.
     public func forceReconnect() {
         guard wantsConnection else { return }
+        watchdogTask?.cancel()
         connection?.onClose = nil
         connection?.close()
         connection = nil
@@ -208,17 +209,25 @@ public final class MachineSession: ObservableObject, Identifiable {
         connectNow()
     }
 
-    /// Watches for a silent line. Core sends a heartbeat every 15 seconds, so a minute of
-    /// silence means the line is dead even though nothing has closed it.
+    /// Watches for a silent line. Core sends a heartbeat every 15 seconds, so 20 seconds of
+    /// silence means a heartbeat is late: a probe then tells within seconds whether the line
+    /// still answers. A lost network does not close the line, so this is how a dead line is found.
     private func startWatchdog() {
         watchdogTask?.cancel()
         watchdogTask = Task { [weak self] in
+            var probedAt = Date.distantPast
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard let self, !Task.isCancelled else { return }
-                if let conn = self.connection, Date().timeIntervalSince(conn.lastActivity) > 60 {
+                guard let conn = self.connection else { continue }
+                let silence = Date().timeIntervalSince(conn.lastActivity)
+                if silence > 60 {
                     self.forceReconnect()
                     return
+                }
+                if silence > 20, Date().timeIntervalSince(probedAt) > 10 {
+                    probedAt = Date()
+                    self.probe()
                 }
             }
         }
@@ -336,15 +345,17 @@ public final class MachineSession: ObservableObject, Identifiable {
         }
     }
 
-    /// Checks that the line still answers. A line can look open after a network change
-    /// while nothing gets through, and waiting for the silence watchdog would take a minute.
+    /// Checks that the line still answers, and connects again when nothing comes back in
+    /// `timeout`. A line can look open after a network change while nothing gets through.
     public func probe(timeout: TimeInterval = 5) {
         guard let conn = connection, phase == .connected else { return }
+        let askedAt = Date()
         let answered = Task { _ = try? await conn.call("server.status") }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
             guard let self, conn === self.connection else { return }
-            if Date().timeIntervalSince(conn.lastActivity) > timeout {
+            // Anything that arrived after the question was asked shows the line is alive.
+            if conn.lastActivity < askedAt {
                 answered.cancel()
                 self.forceReconnect()
             }

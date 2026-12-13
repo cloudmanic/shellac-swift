@@ -83,6 +83,7 @@ struct NewSpaceSheet: View {
                 }
             }
             .navigationTitle("New Space")
+            .connectionBar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -174,6 +175,7 @@ private struct FolderBrowser: View {
         }
         .overlay { if loading { ProgressView() } }
         .navigationTitle(path.isEmpty ? "Folders" : (path as NSString).lastPathComponent)
+        .connectionBar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

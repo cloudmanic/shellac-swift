@@ -26,6 +26,8 @@ struct SpacesList: View {
                 list
             }
         }
+        // Beside a space, the space's side shows the card, so it is not shown twice.
+        .connectionBar(enabled: !listBesideSpace)
         .background(SwiftUI.Color(theme.interface.sidebar))
         .navigationTitle("Spaces")
         .toolbar {
