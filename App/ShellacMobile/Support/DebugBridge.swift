@@ -134,6 +134,10 @@ final class DebugBridge {
             }
         case "clipboard-text":
             UIPasteboard.general.string = rest
+        case "volume-state":
+            say(VolumeKeys.shared.state)
+        case "volume-key":
+            VolumeKeys.shared.press(rest == "up" ? -1 : 1)
         case "unfocus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).unfocus() }
         case "terminal-keys":

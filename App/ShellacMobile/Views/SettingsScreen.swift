@@ -15,6 +15,8 @@ struct SettingsScreen: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
+    /// True when the volume buttons go through past messages while the person types.
+    @AppStorage(VolumeKeys.settingKey) private var volumeKeys = true
 
     var body: some View {
         NavigationStack {
@@ -40,6 +42,14 @@ struct SettingsScreen: View {
                         }
                     }
                     .onChange(of: model.settings.terminalFontSize) { _, _ in model.terminalFontChanged() }
+                }
+                Section {
+                    Toggle("Volume Buttons Show Past Messages", isOn: $volumeKeys)
+                        .onChange(of: volumeKeys) { _, _ in VolumeKeys.shared.settingChanged() }
+                } header: {
+                    Text("Typing")
+                } footer: {
+                    Text("While you type in a chat or a terminal, Volume Up shows the message you sent before, and Volume Down goes forward again.")
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")

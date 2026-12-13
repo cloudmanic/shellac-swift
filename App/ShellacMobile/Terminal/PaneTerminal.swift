@@ -16,12 +16,20 @@ import UIKit
 final class PaneTerminalView: TerminalView {
     var onMoveToWindow: (() -> Void)?
     var onFocus: (() -> Void)?
+    var onBlur: (() -> Void)?
     var onPastePictures: (([UIImage]) -> Void)?
 
     /// The view only knows its real size once it is on screen, which is when it can attach.
     override func didMoveToWindow() {
         super.didMoveToWindow()
         onMoveToWindow?()
+    }
+
+    /// Reports that the person stopped typing in this pane.
+    override func resignFirstResponder() -> Bool {
+        let gave = super.resignFirstResponder()
+        if gave { onBlur?() }
+        return gave
     }
 
     /// Pastes text as usual. A picture cannot be typed into a terminal, so it is handed to
@@ -51,6 +59,8 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     let machineID: String
     let paneID: String
     let view: PaneTerminalView
+    /// This terminal's name at the volume buttons.
+    private let volumeID = UUID()
     /// The bar above this terminal's keyboard.
     private let keyBar: TerminalKeyBar
     /// The newest place on screen that was made for this terminal.
@@ -88,6 +98,15 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
             guard let self else { return }
             self.model?.paneFocused(machineID: self.machineID, paneID: self.paneID)
             self.stream?.setFocus(true)
+            // The volume buttons are the Up and Down arrows, which go through what was typed
+            // before in an agent and in a shell.
+            VolumeKeys.shared.take(self.volumeID) { [weak self] by in
+                if by < 0 { self?.view.sendKeyUp() } else { self?.view.sendKeyDown() }
+            }
+        }
+        view.onBlur = { [weak self] in
+            guard let self else { return }
+            VolumeKeys.shared.release(self.volumeID)
         }
         view.onPastePictures = { [weak self] pictures in self?.pastePictures(pictures) }
         view.onMoveToWindow = { [weak self] in
@@ -123,6 +142,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
             if typingOnly { detach() }
             sync()
         } else {
+            VolumeKeys.shared.release(volumeID)
             releaseSoon()
         }
     }
@@ -249,6 +269,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         release?.cancel()
         generation += 1
         detach()
+        VolumeKeys.shared.release(volumeID)
         view.removeFromSuperview()
     }
 

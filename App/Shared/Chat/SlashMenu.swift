@@ -45,6 +45,8 @@ final class ChatComposer: ObservableObject {
     var history: [String] = []
     /// The place in `history` that the box shows, while the person goes through it.
     private var recalling: Int?
+    /// What the box held when the person started to go through the history.
+    private var held = ""
     /// Messages sent from this box. The conversation loses its old messages on `/clear`, and
     /// these stay.
     private var sent: [String] = []
@@ -122,12 +124,15 @@ final class ChatComposer: ObservableObject {
         if all != history, recalling == nil { history = all }
     }
 
-    /// Shows an older (`-1`) or newer (`1`) message in the box. Going through the history
-    /// starts only from an empty box, so the arrows still move the caret in a draft. Going
-    /// past the newest message gives the empty box back. False when the key is not used.
-    func recall(_ by: Int) -> Bool {
+    /// Shows an older (`-1`) or newer (`1`) message in the box. With the arrow keys, going
+    /// through the history starts only from an empty box, so the arrows still move the caret
+    /// in a draft. `overDraft` is for a control with no other use: it starts from a draft too,
+    /// and holds the draft. Going past the newest message gives the box back as it was.
+    /// False when the key is not used.
+    func recall(_ by: Int, overDraft: Bool = false) -> Bool {
         guard let at = recalling else {
-            guard by < 0, draft.isEmpty, let last = history.indices.last else { return false }
+            guard by < 0, overDraft || draft.isEmpty, let last = history.indices.last else { return false }
+            held = draft
             recalling = last
             draft = history[last]
             return true
@@ -136,7 +141,8 @@ final class ChatComposer: ObservableObject {
         if next < 0 { return true }
         if next >= history.count {
             recalling = nil
-            draft = ""
+            draft = held
+            held = ""
         } else {
             recalling = next
             draft = history[next]

@@ -56,7 +56,14 @@ struct ChatScreen: View {
         .onAppear { follow(pid) }
         .task(id: terminal.currentDirectory) { await loadCommands() }
         .onChange(of: input.draft) { _, text in if text.hasSuffix("/") { Task { await loadCommands() } } }
-        .onChange(of: composing) { _, on in if on { model.paneFocused(machineID: machineID, paneID: paneID) } }
+        .onChange(of: composing) { _, on in
+            if on {
+                model.paneFocused(machineID: machineID, paneID: paneID)
+                VolumeKeys.shared.take(watcher) { recall($0) }
+            } else {
+                VolumeKeys.shared.release(watcher)
+            }
+        }
         .onChange(of: pid) { old, new in
             follow(new)
             if old != nil, new == nil { agentEnded() }
@@ -64,7 +71,10 @@ struct ChatScreen: View {
         .onChange(of: terminal.agentState) { _, state in feed.interval = state == .working ? 0.5 : 1.0 }
         .onChange(of: feed.items.count) { _, _ in settlePending() }
         .onChange(of: picked) { _, items in Task { await attach(items) } }
-        .onDisappear { feed.stop(for: watcher) }
+        .onDisappear {
+            feed.stop(for: watcher)
+            VolumeKeys.shared.release(watcher)
+        }
     }
 
     /// Shows the terminal after the agent has quit, such as after `/exit`. The message box
@@ -212,6 +222,22 @@ struct ChatScreen: View {
         }
         sendError = refused == 0 ? nil : "A picture could not be read."
         picked = []
+    }
+
+    /// Shows an older (`-1`) or newer (`1`) message the person sent, as the Up and Down
+    /// arrows do in the agent's own terminal. With the command list open it moves the mark.
+    private func recall(_ by: Int) {
+        if input.isOpen {
+            input.move(by)
+            return
+        }
+        input.setHistory(fromConversation: feed.items.compactMap { item in
+            switch item.kind {
+            case .user(let text), .command(let text): return text
+            default: return nil
+            }
+        })
+        if input.recall(by, overDraft: true) { UISelectionFeedbackGenerator().selectionChanged() }
     }
 
     /// Adds pictures pasted from the clipboard to the message.

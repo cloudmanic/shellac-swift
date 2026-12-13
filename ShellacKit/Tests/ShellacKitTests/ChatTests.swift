@@ -53,6 +53,18 @@ final class ChatTests: XCTestCase {
         XCTAssertNotNil(reader.items[0].time)
     }
 
+    /// A summary of an older part of the conversation is stored as a message from the person,
+    /// as plain text or as blocks. The chat must not show it.
+    func testClaudeTranscriptLeavesSummariesOut() {
+        var reader = ClaudeTranscript()
+        reader.ingest(text: [
+            #"{"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"This session is being continued from a previous conversation."},"uuid":"s1"}"#,
+            #"{"type":"user","isCompactSummary":true,"message":{"role":"user","content":[{"type":"text","text":"Summary: the person asked for a fix."}]},"uuid":"s2"}"#,
+            #"{"type":"user","message":{"role":"user","content":"Carry on"},"uuid":"s3"}"#,
+        ].joined(separator: "\n"))
+        XCTAssertEqual(reader.items.map(\.kind), [.user("Carry on")])
+    }
+
     /// A picture the person sent comes out as a picture, with its bytes, before the words
     /// sent with it. The mark the program leaves in the words is taken out.
     func testClaudeTranscriptImage() {

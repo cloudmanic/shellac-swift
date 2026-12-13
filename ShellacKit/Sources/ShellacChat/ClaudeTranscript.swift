@@ -67,7 +67,9 @@ public struct ClaudeTranscript: TranscriptReader {
         guard seen.insert(uuid).inserted else { return }
         readStatus(record, type: type, message: message)
         let time = record["timestamp"]?.stringValue.flatMap(Self.parseTime)
-        let meta = record["isMeta"]?.boolValue == true
+        // A summary of an older part of the conversation is written as if the person said it.
+        // The agent's own terminal does not show it.
+        let meta = record["isMeta"]?.boolValue == true || record["isCompactSummary"]?.boolValue == true
 
         if let text = message["content"]?.stringValue {
             if type == "user", !meta { addUserText(text, id: uuid, time: time) }
