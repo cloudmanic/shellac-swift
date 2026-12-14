@@ -398,7 +398,6 @@ struct UnsortedRow: View {
 struct MachineStrip: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -537,10 +536,9 @@ struct MachineStrip: View {
         .help("For \(model.outdatedMachines.map(\.name).joined(separator: ", ")). Open the Machines settings to update.")
     }
 
-    /// Opens the Settings window on one of its tabs.
+    /// Opens the settings page on one of its tabs.
     private func show(_ tab: String) {
-        model.settingsTab = tab
-        openSettings()
+        model.showSettings(tab)
     }
 }
 

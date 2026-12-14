@@ -10,19 +10,52 @@ import AppKit
 import ShellacKit
 import SwiftUI
 
-/// The Settings window.
+/// The settings page. It fills the right side of the main window in place of a space: a row
+/// of tabs at the top, and the chosen tab's settings under it. Done or Escape puts the space back.
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+
+    /// The tabs, in order: the value saved in `settingsTab`, the name and the symbol.
+    private static let tabs = [
+        ("general", "General", "gearshape"),
+        ("terminal", "Terminal", "terminal"),
+        ("machines", "Machines", "server.rack"),
+        ("license", "License", "checkmark.seal"),
+    ]
 
     var body: some View {
-        TabView(selection: $model.settingsTab) {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            TerminalSettings().tabItem { Label("Terminal", systemImage: "terminal") }.tag("terminal")
-            MachineSettings().tabItem { Label("Machines", systemImage: "server.rack") }.tag("machines")
-            LicenseSettings().tabItem { Label("License", systemImage: "checkmark.seal") }.tag("license")
+        VStack(spacing: 0) {
+            HStack {
+                Picker("Settings", selection: $model.settingsTab) {
+                    ForEach(Self.tabs, id: \.0) { tab in Label(tab.1, systemImage: tab.2).tag(tab.0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    Button("Done") { model.closeSettings() }
+                        .keyboardShortcut(.cancelAction)
+                        .help("Back to the space  ⎋")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
+            Group {
+                switch model.settingsTab {
+                case "terminal": TerminalSettings()
+                case "machines": MachineSettings()
+                case "license": LicenseSettings()
+                default: GeneralSettings()
+                }
+            }
+            // A form as wide as a big window is hard to read, so it keeps a page's width.
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 520)
-        .preferredColorScheme(model.theme.isDark ? .dark : .light)
+        .background(SwiftUI.Color(theme.interface.content))
     }
 }
 

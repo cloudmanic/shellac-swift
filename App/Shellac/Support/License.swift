@@ -159,12 +159,12 @@ struct LicenseSettings: View {
 struct TrialBanner: View {
     @EnvironmentObject private var license: LicenseManager
     @Environment(\.theme) private var theme
-    @Environment(\.openSettings) private var openSettings
+    @EnvironmentObject private var model: AppModel
 
     var body: some View {
         if license.status == .expired {
             Button {
-                openSettings()
+                model.showSettings("license")
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.seal")

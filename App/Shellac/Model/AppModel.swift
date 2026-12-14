@@ -159,8 +159,10 @@ final class AppModel: ObservableObject {
     private var cloud: MachineCloudStore?
     /// The machine the next New Space sheet starts on, when the person chose one first.
     var newSpaceMachine: String?
-    /// The tab the Settings window shows.
+    /// The tab the settings page shows.
     @Published var settingsTab = "general"
+    /// True while the settings page fills the right side of the window in place of a space.
+    @Published var settingsShown = false
     /// The git state of each space's folder, by machine id and folder.
     @Published var git: [String: GitStatus] = [:]
     /// The sidebar item being dragged, and where it would land if dropped now.
@@ -402,8 +404,21 @@ final class AppModel: ObservableObject {
 
     // MARK: - Selection
 
-    /// Brings a space to the front.
+    /// Shows the settings page in the window, on one of its tabs or on the one shown last.
+    func showSettings(_ tab: String? = nil) {
+        if let tab { settingsTab = tab }
+        settingsShown = true
+    }
+
+    /// Puts the space back where the settings page was.
+    func closeSettings() {
+        settingsShown = false
+        focusCurrentTerminal()
+    }
+
+    /// Brings a space to the front. A space chosen while the settings page shows replaces it.
     func select(_ ref: SpaceRef) {
+        settingsShown = false
         state.selectedMachineID = ref.machineID
         state.selectedSpaceID = ref.spaceID
         focusCurrentTerminal()
@@ -498,6 +513,7 @@ final class AppModel: ObservableObject {
         guard let terminal = sessions[machineID]?.terminals[address],
               let paneID = terminal.labels?[LayoutLabels.pane],
               let located = stores[machineID]?.document.location(ofPane: paneID) else { return }
+        settingsShown = false
         state.selectedMachineID = machineID
         state.selectedSpaceID = located.space.id
         state.selectedTabs["\(machineID)/\(located.space.id)"] = located.tab.id

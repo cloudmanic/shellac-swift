@@ -325,13 +325,9 @@ final class DebugBridge {
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
             }
-        case "snapshot-settings": snapshot(to: arg, settings: true)
         case "settings":
-            // Opens the Settings window on a tab, the way the sidebar's gear does.
-            model.settingsTab = arg.isEmpty ? "general" : arg
-            if let menu = NSApp.mainMenu?.items.first?.submenu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix("Settings") }) {
-                menu.performActionForItem(at: index)
-            }
+            // Opens the settings page on a tab, the way the sidebar's gear does; "close" shuts it.
+            if arg == "close" { model.closeSettings() } else { model.showSettings(arg.isEmpty ? "general" : arg) }
         case "open-unsorted":
             // Opens a terminal that is in no space, the way a click on its row does.
             for machine in model.machines {
@@ -400,9 +396,8 @@ final class DebugBridge {
 
     /// Saves a picture of the main window by rendering its layer tree, which needs no
     /// screen-recording permission and works while the display is asleep.
-    private func snapshot(to path: String, settings: Bool = false) {
-        let tabs = ["General", "Terminal", "Machines", "License"]
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 300 && tabs.contains($0.title) == settings }),
+    private func snapshot(to path: String) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 300 }),
               let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { return }
         let scale: CGFloat = 2
         let size = view.bounds.size

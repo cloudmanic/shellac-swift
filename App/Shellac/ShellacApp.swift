@@ -61,12 +61,6 @@ struct ShellacApp: App {
         .windowToolbarStyle(.unified)
         .defaultSize(width: 1280, height: 800)
         .commands { AppCommands(model: model) }
-
-        SwiftUI.Settings {
-            SettingsView()
-                .environmentObject(model)
-                .environmentObject(license)
-        }
     }
 }
 
@@ -77,6 +71,10 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
+        // Settings is a page in the main window and not a window of its own.
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { model.showSettings() }.keyboardShortcut(",", modifiers: .command)
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { if let ref = model.selection { model.addTab(to: ref) } }
                 .keyboardShortcut("t")
