@@ -8,6 +8,7 @@
 #
 # Builds the Mac app. Usage: scripts/build.sh [Debug|Release]
 # The app lands in build/Build/Products/<configuration>/Shellac.app
+# VERSION and BUILD_NUMBER, when set, replace the version and build number in project.yml.
 #
 # The build is signed with the Developer ID certificate, because iCloud works only in an
 # app that Apple's profile covers. SIGN=0 builds without the certificate; that app keeps its
@@ -29,4 +30,5 @@ UNSIGNED=""
 [ "${SIGN:-1}" = "0" ] && UNSIGNED="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS="
 # The terminal library ships a build plug-in; the flag lets it run without a click in Xcode.
 xcodebuild -project Shellac.xcodeproj -scheme Shellac -configuration "$CONFIG" \
-  -derivedDataPath build -skipPackagePluginValidation build $UNSIGNED
+  -derivedDataPath build -skipPackagePluginValidation build $UNSIGNED \
+  ${VERSION:+MARKETING_VERSION=$VERSION} ${BUILD_NUMBER:+CURRENT_PROJECT_VERSION=$BUILD_NUMBER}

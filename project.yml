@@ -34,12 +34,13 @@ targets:
       path: App/Shellac/Info.plist
       properties:
         CFBundleDisplayName: Shellac
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved."
         LSMinimumSystemVersion: "14.0"
-        SUFeedURL: https://shellacapp.com/appcast.xml
+        # The newest Mac release on GitHub always holds the feed, so this address never changes.
+        SUFeedURL: https://github.com/cloudmanic/shellac-swift/releases/latest/download/appcast.xml
         SUPublicEDKey: "xkBcGmj2a1ohaSIaH/MazV2GFW67UQ7n3iRDGuD+swI="
         SUEnableAutomaticChecks: true
     # The key and the machine list are shared with the iPhone and iPad app through the

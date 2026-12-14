@@ -1,0 +1,121 @@
+#
+# release-mac.yml
+# Shellac
+#
+# Created on 2026-12-13.
+# Copyright (c) 2026 Cloudmanic Labs, LLC. All rights reserved.
+#
+# Cuts a Mac release by hand: Actions → "Release Mac app" → Run workflow, with a version such
+# as 0.2.0. It builds, signs and notarizes the app, then publishes Shellac.zip and the update
+# feed as the public GitHub Release mac-v<version>, which also makes the tag. The newest Mac
+# release is always at
+# https://github.com/cloudmanic/shellac-swift/releases/latest/download/Shellac.zip
+# so any other release (such as an iPhone one) must be made with "latest" turned off.
+
+name: Release Mac app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 0.2.0"
+        required: true
+      publish:
+        description: "Publish the release. Off: build and notarize only, and keep the zip as a test file."
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: mac-v${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the version
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::The version must look like 1.2.3"; exit 1; }
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$TAG" >/dev/null; then
+            echo "::error::$TAG already exists"; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          # The release notes start at the last Mac tag, so the tags are needed.
+          fetch-depth: 0
+
+      - name: Pick the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+          brew install xcodegen
+
+      - name: Put the signing certificate in a keychain
+        env:
+          P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/cert.p12"
+          # codesign needs Apple's Developer ID authority to build the chain to Apple.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN" || true
+          # Lets codesign use the key without a password prompt, which no one could answer here.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+      - name: Write the notary and update keys
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          SPARKLE_UPDATE_KEY: ${{ secrets.SPARKLE_UPDATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          printf '%s' "$SPARKLE_UPDATE_KEY" > "$RUNNER_TEMP/sparkle-update-key"
+          echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          echo "SPARKLE_KEY_FILE=$RUNNER_TEMP/sparkle-update-key" >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: scripts/release.sh
+
+      - name: Publish the release
+        if: inputs.publish
+        run: |
+          PREVIOUS=$(git tag -l 'mac-v*' --sort=-v:refname | head -1)
+          gh release create "$TAG" dist/Shellac.zip dist/appcast.xml \
+            --target "$GITHUB_SHA" --title "Shellac for Mac $VERSION" --latest \
+            --notes "Download **Shellac.zip**, open it, and move Shellac to your Applications folder. Needs macOS 14 or later." \
+            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the test build
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shellac-${{ inputs.version }}-test
+          path: dist/
+
+      - name: Remove the keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/sparkle-update-key"

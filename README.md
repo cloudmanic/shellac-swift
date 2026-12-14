@@ -100,16 +100,30 @@ contain the driver.
 
 ## Release
 
+To release the Mac app, run the **Release Mac app** action on GitHub (Actions → Release Mac
+app → Run workflow) with the new version, such as `0.2.0`. It builds, signs and notarizes the
+app, and publishes `Shellac.zip` and the update feed as the public release `mac-v<version>`,
+which also makes the tag. Turn off "Publish" to build and notarize only, as a test.
+
+- Download link for the website: <https://github.com/cloudmanic/shellac-swift/releases/latest/download/Shellac.zip>
+- Update feed the app reads: <https://github.com/cloudmanic/shellac-swift/releases/latest/download/appcast.xml>
+
+Both links follow GitHub's "latest" release, so make any other release (such as an iPhone
+one) with "latest" turned off: `gh release create … --latest=false`.
+
+The action needs these repository secrets: `MAC_CERTIFICATE_P12` (the Developer ID
+Application certificate and key, base64), `MAC_CERTIFICATE_PASSWORD`, `NOTARY_KEY_P8`,
+`NOTARY_KEY_ID`, `NOTARY_ISSUER` (an App Store Connect API key) and `SPARKLE_UPDATE_KEY`.
+
+To build a release on this Mac instead:
+
 ```sh
-scripts/release.sh                 # signed, notarized zip and update feed in dist/
-scripts/release.sh --no-notarize   # the same, without Apple's check
+VERSION=0.2.0 scripts/release.sh                 # signed, notarized zip and update feed in dist/
+VERSION=0.2.0 scripts/release.sh --no-notarize   # the same, without Apple's check
 ```
 
 Notarizing needs `NOTARY_KEY` (path to the App Store Connect `.p8`), `NOTARY_KEY_ID` and
-`NOTARY_ISSUER`. Raise the version in `project.yml` first. To publish, upload the zip to
-`https://shellacapp.com/downloads/` and `dist/appcast.xml` to `https://shellacapp.com/appcast.xml`.
-
-The signing keys are in `~/.config/shellac/` and are not in this repo.
+`NOTARY_ISSUER`. The signing keys are in `~/.config/shellac/` and are not in this repo.
 
 ## License
 
