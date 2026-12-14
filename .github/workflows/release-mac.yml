@@ -7,8 +7,7 @@
 #
 # Cuts a Mac release by hand: Actions → "Release Mac app" → Run workflow, with a version such
 # as 1.0.2. It builds, signs and notarizes the app, then publishes Shellac.zip and the update
-# feed as the public GitHub Release mac-v<version>, which also makes the tag, and adds the
-# release to the website's changelog (changelog.yml). The newest Mac
+# feed as the public GitHub Release mac-v<version>, which also makes the tag. The newest Mac
 # release is always at
 # https://github.com/cloudmanic/shellac-swift/releases/latest/download/Shellac.zip
 # so any other release (such as an iPhone one) must be made with "latest" turned off.
@@ -120,13 +119,3 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/sparkle-update-key"
-
-  changelog:
-    needs: release
-    if: inputs.publish
-    uses: ./.github/workflows/changelog.yml
-    with:
-      version: ${{ inputs.version }}
-      platforms: Mac
-      tag_prefix: mac-v
-    secrets: inherit

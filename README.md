@@ -105,11 +105,6 @@ app → Run workflow) with the new version, such as `1.0.2`. It builds, signs an
 app, and publishes `Shellac.zip` and the update feed as the public release `mac-v<version>`,
 which also makes the tag. Turn off "Publish" to build and notarize only, as a test.
 
-Then it adds the release to <https://shellacapp.com/changelog/>: Claude writes the entry from
-the commits since the last release (`scripts/changelog-entry.sh`), and the website repo merges
-it and deploys. Run the **Website changelog** action by hand to add a release that is missing,
-or with "preview" on to see an entry without publishing it.
-
 - Download link for the website: <https://github.com/cloudmanic/shellac-swift/releases/latest/download/Shellac.zip>
 - Update feed the app reads: <https://github.com/cloudmanic/shellac-swift/releases/latest/download/appcast.xml>
 
@@ -119,14 +114,12 @@ one) with "latest" turned off: `gh release create … --latest=false`.
 The action needs these repository secrets: `MAC_CERTIFICATE_P12` (the Developer ID
 Application certificate and key, base64), `MAC_CERTIFICATE_PASSWORD`, `NOTARY_KEY_P8`,
 `NOTARY_KEY_ID`, `NOTARY_ISSUER` (an App Store Connect API key) and `SPARKLE_UPDATE_KEY`.
-The changelog needs `ANTHROPIC_API_KEY` and `WEBSITE_DEPLOY_KEY` (a deploy key of
-`cloudmanic/shellacapp.com` that can write).
 
 To build a release on this Mac instead:
 
 ```sh
-VERSION=0.2.0 scripts/release.sh                 # signed, notarized zip and update feed in dist/
-VERSION=0.2.0 scripts/release.sh --no-notarize   # the same, without Apple's check
+VERSION=1.0.2 scripts/release.sh                 # signed, notarized zip and update feed in dist/
+VERSION=1.0.2 scripts/release.sh --no-notarize   # the same, without Apple's check
 ```
 
 Notarizing needs `NOTARY_KEY` (path to the App Store Connect `.p8`), `NOTARY_KEY_ID` and
