@@ -79,7 +79,7 @@ struct FilePanelView: View {
                     .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
                     .help(panel.root ?? "")
             }
-            IconButton(symbol: "sidebar.right", help: "Hide the Panel  ⇧⌘E") { model.toggleFilePanel() }
+            IconButton(symbol: "sidebar.right", help: "Hide the Panel  \(Shortcuts.files.label)") { model.toggleFilePanel() }
         }
         .padding(.leading, 8)
         .padding(.trailing, 6)

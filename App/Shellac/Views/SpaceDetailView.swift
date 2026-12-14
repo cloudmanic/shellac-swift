@@ -259,7 +259,7 @@ struct TabItemView: View {
             }
             Button("Close Tab") { model.confirmCloseTab(tab.id, in: ref) }
         }
-        .help(index < 9 ? "\(tab.name)  ⌘\(index + 1)" : tab.name)
+        .help(index < 9 ? "\(tab.name)  \(Shortcuts.tab(index + 1).label)" : tab.name)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
@@ -356,12 +356,12 @@ struct TabBarView: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
-                .help("Show All Panes  ⇧⌘↩")
+                .help("Show All Panes  \(Shortcuts.zoomPane.label)")
             }
-            IconButton(symbol: "plus", help: "New Tab  ⌘T") { model.addTab(to: ref) }
-            IconButton(symbol: "rectangle.split.2x1", help: "Split Right  ⌘D") { model.splitFocusedPane(axis: .horizontal) }
-            IconButton(symbol: "rectangle.split.1x2", help: "Split Down  ⇧⌘D") { model.splitFocusedPane(axis: .vertical) }
-            IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: model.focusedPaneIsChat ? "Show Terminal  ⌘/" : "Show Chat  ⌘/") { model.toggleChat() }
+            IconButton(symbol: "plus", help: "New Tab  \(Shortcuts.newTab.label)") { model.addTab(to: ref) }
+            IconButton(symbol: "rectangle.split.2x1", help: "Split Right  \(Shortcuts.splitRight.label)") { model.splitFocusedPane(axis: .horizontal) }
+            IconButton(symbol: "rectangle.split.1x2", help: "Split Down  \(Shortcuts.splitDown.label)") { model.splitFocusedPane(axis: .vertical) }
+            IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: "\(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat")  \(Shortcuts.toggleChat.label)") { model.toggleChat() }
                 .padding(.trailing, 8)
         }
         .frame(height: theme.metrics.tabBarHeight)

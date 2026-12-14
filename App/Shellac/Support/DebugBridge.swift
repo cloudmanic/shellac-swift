@@ -337,6 +337,24 @@ final class DebugBridge {
                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) {
                 NSApp.sendEvent(event)
             }
+        case "press":
+            // press <mods> <key code> <unmodified character> <typed character>: one key press
+            // with modifiers, such as "cmd+opt 44 / ÷", so menu keys go the way the keyboard sends them.
+            let f = arg.split(separator: " ").map(String.init)
+            var flags: NSEvent.ModifierFlags = []
+            for name in (f.first ?? "").split(separator: "+") {
+                switch name {
+                case "cmd": flags.insert(.command)
+                case "shift": flags.insert(.shift)
+                case "opt": flags.insert(.option)
+                case "ctrl": flags.insert(.control)
+                default: break
+                }
+            }
+            if f.count == 4, let code = UInt16(f[1]), let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: f[3], charactersIgnoringModifiers: f[2], isARepeat: false, keyCode: code) {
+                NSApp.sendEvent(event)
+            }
         case "chat": model.toggleChat()
         case "chat-open-tools": ChatTesting.openTools = arg == "on"
         case "chat-paste-image":

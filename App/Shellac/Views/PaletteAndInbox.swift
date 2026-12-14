@@ -25,30 +25,31 @@ extension AppModel {
         var items: [PaletteItem] = []
         if let ref = selection {
             items += [
-                PaletteItem(title: "New Tab", symbol: "plus.rectangle", shortcut: "⌘T") { self.addTab(to: ref) },
-                PaletteItem(title: "Split Right", symbol: "rectangle.split.2x1", shortcut: "⌘D") { self.splitFocusedPane(axis: .horizontal) },
-                PaletteItem(title: "Split Down", symbol: "rectangle.split.1x2", shortcut: "⇧⌘D") { self.splitFocusedPane(axis: .vertical) },
+                PaletteItem(title: "New Tab", symbol: "plus.rectangle", shortcut: Shortcuts.newTab.label) { self.addTab(to: ref) },
+                PaletteItem(title: "Split Right", symbol: "rectangle.split.2x1", shortcut: Shortcuts.splitRight.label) { self.splitFocusedPane(axis: .horizontal) },
+                PaletteItem(title: "Split Down", symbol: "rectangle.split.1x2", shortcut: Shortcuts.splitDown.label) { self.splitFocusedPane(axis: .vertical) },
                 PaletteItem(title: "Split Left", symbol: "rectangle.split.2x1") { self.splitFocusedPane(axis: .horizontal, before: true) },
                 PaletteItem(title: "Split Up", symbol: "rectangle.split.1x2") { self.splitFocusedPane(axis: .vertical, before: true) },
-                PaletteItem(title: self.focusedPaneIsZoomed ? "Show All Panes" : "Zoom Pane", symbol: "arrow.up.left.and.arrow.down.right", shortcut: "⇧⌘↩") { self.toggleZoomFocused() },
-                PaletteItem(title: "Close Terminal", symbol: "xmark.rectangle", shortcut: "⌘W") { self.closeFocusedPane() },
-                PaletteItem(title: self.state.filePanelVisible ? "Hide Files" : "Show Files", symbol: "sidebar.right", shortcut: "⇧⌘E") { self.toggleFilePanel() },
-                PaletteItem(title: "Find File…", symbol: "magnifyingglass", shortcut: "⌘P") { self.findFile() },
-                PaletteItem(title: "Show Changes", symbol: "plus.forwardslash.minus", shortcut: "⇧⌘G") { self.showPanel(.changes) },
-                PaletteItem(title: "Show History", symbol: "clock.arrow.circlepath", shortcut: "⇧⌘Y") { self.showPanel(.history) },
-                PaletteItem(title: "Pull, Rebase and Push", symbol: "arrow.triangle.2.circlepath", shortcut: "⇧⌘S") { self.syncSelectedSpace() },
-                PaletteItem(title: self.settings.chatFullWidth ? "Chat in a Centered Column" : "Chat at Full Width", symbol: "arrow.left.and.right", shortcut: "⇧⌘F") { self.settings.chatFullWidth.toggle() },
-                PaletteItem(title: "New Worktree…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N") { self.sheet = .newWorktree(parent: ref) },
+                PaletteItem(title: self.focusedPaneIsZoomed ? "Show All Panes" : "Zoom Pane", symbol: "arrow.up.left.and.arrow.down.right", shortcut: Shortcuts.zoomPane.label) { self.toggleZoomFocused() },
+                PaletteItem(title: "Close Terminal", symbol: "xmark.rectangle", shortcut: Shortcuts.closeTerminal.label) { self.closeFocusedPane() },
+                PaletteItem(title: self.state.filePanelVisible ? "Hide Files" : "Show Files", symbol: "sidebar.right", shortcut: Shortcuts.files.label) { self.toggleFilePanel() },
+                PaletteItem(title: "Find File…", symbol: "magnifyingglass", shortcut: Shortcuts.findFile.label) { self.findFile() },
+                PaletteItem(title: "Show Changes", symbol: "plus.forwardslash.minus", shortcut: Shortcuts.changes.label) { self.showPanel(.changes) },
+                PaletteItem(title: "Show History", symbol: "clock.arrow.circlepath", shortcut: Shortcuts.history.label) { self.showPanel(.history) },
+                PaletteItem(title: "Pull, Rebase and Push", symbol: "arrow.triangle.2.circlepath", shortcut: Shortcuts.sync.label) { self.syncSelectedSpace() },
+                PaletteItem(title: self.settings.chatFullWidth ? "Chat in a Centered Column" : "Chat at Full Width", symbol: "arrow.left.and.right", shortcut: Shortcuts.chatWidth.label) { self.settings.chatFullWidth.toggle() },
+                PaletteItem(title: "New Worktree…", symbol: "arrow.triangle.branch", shortcut: Shortcuts.newWorktree.label) { self.sheet = .newWorktree(parent: ref) },
             ]
         }
         items += [
-            PaletteItem(title: "New Space…", symbol: "square.stack.3d.up", shortcut: "⌘N") { self.sheet = .newSpace(project: nil) },
+            PaletteItem(title: "New Space…", symbol: "square.stack.3d.up", shortcut: Shortcuts.newSpace.label) { self.sheet = .newSpace(project: nil) },
             PaletteItem(title: "New Project…", symbol: "folder.badge.plus") {
                 self.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { self.createProject($0) })
             },
             PaletteItem(title: "Add Machine…", symbol: "server.rack") { self.sheet = .addMachine },
-            PaletteItem(title: "Show Agents", symbol: "tray", shortcut: "⇧⌘A") { self.inboxVisible = true },
-            PaletteItem(title: "Reconnect All Machines", symbol: "arrow.clockwise") { self.sessions.values.forEach { $0.forceReconnect() } },
+            PaletteItem(title: "Show Agents", symbol: "tray", shortcut: Shortcuts.agents.label) { self.inboxVisible = true },
+            PaletteItem(title: "Reconnect All Machines", symbol: "arrow.clockwise", shortcut: Shortcuts.reconnect.label) { self.sessions.values.forEach { $0.forceReconnect() } },
+            PaletteItem(title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: Shortcuts.shortcuts.label) { self.sheet = .shortcuts },
             PaletteItem(title: "Appearance: System", symbol: "circle.lefthalf.filled") { self.settings.themeMode = ThemeMode.system.rawValue },
             PaletteItem(title: "Appearance: Light", symbol: "sun.max") { self.settings.themeMode = ThemeMode.light.rawValue },
             PaletteItem(title: "Appearance: Dark", symbol: "moon") { self.settings.themeMode = ThemeMode.dark.rawValue },

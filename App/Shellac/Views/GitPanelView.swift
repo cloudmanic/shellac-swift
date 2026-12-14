@@ -21,9 +21,9 @@ struct PanelSwitch: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment(.files, symbol: "folder", title: "Files", help: "Files  ⇧⌘E")
-            segment(.changes, symbol: "plus.forwardslash.minus", title: "Changes", help: "Changes  ⇧⌘G")
-            segment(.history, symbol: "clock.arrow.circlepath", title: "History", help: "History  ⇧⌘Y")
+            segment(.files, symbol: "folder", title: "Files", help: "Files  \(Shortcuts.files.label)")
+            segment(.changes, symbol: "plus.forwardslash.minus", title: "Changes", help: "Changes  \(Shortcuts.changes.label)")
+            segment(.history, symbol: "clock.arrow.circlepath", title: "History", help: "History  \(Shortcuts.history.label)")
         }
         .padding(2)
         .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 2))

@@ -70,16 +70,16 @@ struct AppCommands: Commands {
         CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
         // Settings is a page in the main window and not a window of its own.
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { model.showSettings() }.keyboardShortcut(",", modifiers: .command)
+            Button("Settings…") { model.showSettings() }.keyboardShortcut(Shortcuts.settings)
         }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { if let ref = model.selection { model.addTab(to: ref) } }
-                .keyboardShortcut("t")
+                .keyboardShortcut(Shortcuts.newTab)
                 .disabled(model.selection == nil)
             Button("New Space…") { model.sheet = .newSpace(project: nil) }
-                .keyboardShortcut("n")
+                .keyboardShortcut(Shortcuts.newSpace)
             Button("New Worktree…") { if let ref = model.selection { model.sheet = .newWorktree(parent: ref) } }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.newWorktree)
                 .disabled(model.selection == nil)
             Button("New Project…") {
                 model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
@@ -88,72 +88,77 @@ struct AppCommands: Commands {
             Button("Add Machine…") { model.sheet = .addMachine }
             Divider()
             Button("Close Terminal") { model.closeFocusedPane() }
-                .keyboardShortcut("w")
+                .keyboardShortcut(Shortcuts.closeTerminal)
                 .disabled(model.selection == nil)
             Button("Close Tab") {
                 if let ref = model.selection, let tab = model.selectedTab(in: ref) { model.confirmCloseTab(tab.id, in: ref) }
             }
-            .keyboardShortcut("w", modifiers: [.command, .shift])
+            .keyboardShortcut(Shortcuts.closeTab)
             .disabled(model.selection == nil)
         }
         CommandMenu("Terminal") {
             Button("Split Right") { model.splitFocusedPane(axis: .horizontal) }
-                .keyboardShortcut("d")
+                .keyboardShortcut(Shortcuts.splitRight)
             Button("Split Down") { model.splitFocusedPane(axis: .vertical) }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.splitDown)
             Button("Split Left") { model.splitFocusedPane(axis: .horizontal, before: true) }
             Button("Split Up") { model.splitFocusedPane(axis: .vertical, before: true) }
             Button(model.focusedPaneIsZoomed ? "Show All Panes" : "Zoom Pane") { model.toggleZoomFocused() }
-                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.zoomPane)
             Divider()
             Button(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat") { model.toggleChat() }
-                .keyboardShortcut("/")
+                .keyboardShortcut(Shortcuts.toggleChat)
                 .disabled(model.selection == nil)
             Button(model.settings.chatFullWidth ? "Chat in a Centered Column" : "Chat at Full Width") { model.settings.chatFullWidth.toggle() }
-                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.chatWidth)
             Divider()
             Button("Next Terminal") { model.focusAdjacentPane(forward: true) }
-                .keyboardShortcut("]")
+                .keyboardShortcut(Shortcuts.nextTerminal)
             Button("Previous Terminal") { model.focusAdjacentPane(forward: false) }
-                .keyboardShortcut("[")
+                .keyboardShortcut(Shortcuts.previousTerminal)
             Divider()
             Button("Next Tab") { model.selectAdjacentTab(forward: true) }
-                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.nextTab)
             Button("Previous Tab") { model.selectAdjacentTab(forward: false) }
-                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.previousTab)
             Divider()
             ForEach(0..<9, id: \.self) { index in
                 Button("Tab \(index + 1)") { model.selectTab(index: index) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    .keyboardShortcut(Shortcuts.tab(index + 1))
             }
         }
         CommandGroup(after: .toolbar) {
             Button("Command Palette") { model.paletteVisible.toggle() }
-                .keyboardShortcut("k")
+                .keyboardShortcut(Shortcuts.palette)
             Button(model.state.filePanelVisible ? "Hide Files" : "Show Files") { model.toggleFilePanel() }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.files)
                 .disabled(model.selection == nil)
             Button("Find File…") { model.findFile() }
-                .keyboardShortcut("p")
+                .keyboardShortcut(Shortcuts.findFile)
                 .disabled(model.selection == nil)
             Button("Show Changes") { model.showPanel(.changes) }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.changes)
                 .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
             Button("Show History") { model.showPanel(.history) }
-                .keyboardShortcut("y", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.history)
                 .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
             Button("Pull, Rebase and Push") { model.syncSelectedSpace() }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.sync)
                 .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
             Button("Agents") { model.inboxVisible.toggle() }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.agents)
             Button("Bigger Text") { model.settings.terminalFontSize = min(model.settings.terminalFontSize + 1, 28) }
-                .keyboardShortcut("+")
+                .keyboardShortcut(Shortcuts.biggerText)
             Button("Smaller Text") { model.settings.terminalFontSize = max(model.settings.terminalFontSize - 1, 9) }
-                .keyboardShortcut("-")
+                .keyboardShortcut(Shortcuts.smallerText)
             Button("Reconnect All Machines") { model.sessions.values.forEach { $0.forceReconnect() } }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .keyboardShortcut(Shortcuts.reconnect)
             Divider()
+        }
+        // The app has no help book, so the Help menu holds the list of keys instead.
+        CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { model.sheet = .shortcuts }
+                .keyboardShortcut(Shortcuts.shortcuts)
         }
     }
 }

@@ -21,6 +21,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case newWorktree(parent: SpaceRef)
     case textPrompt(TextPrompt)
     case picture(PicturePreview)
+    case shortcuts
 
     var id: String {
         switch self {
@@ -30,6 +31,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .newWorktree(let p): return "wt-\(p.spaceID)"
         case .textPrompt(let p): return "prompt-\(p.id)"
         case .picture(let p): return "picture-\(p.id)"
+        case .shortcuts: return "shortcuts"
         }
     }
 }

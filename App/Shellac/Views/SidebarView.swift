@@ -406,7 +406,7 @@ struct MachineStrip: View {
             HStack(spacing: 4) {
                 machinesMenu
                 Spacer(minLength: 0)
-                IconButton(symbol: "gearshape", help: "Settings  ⌘,", size: 24) { show("general") }
+                IconButton(symbol: "gearshape", help: "Settings  \(Shortcuts.settings.label)", size: 24) { show("general") }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)

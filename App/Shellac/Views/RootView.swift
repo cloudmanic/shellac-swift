@@ -116,6 +116,7 @@ struct RootView: View {
                 case .newWorktree(let parent): NewWorktreeSheet(parent: parent)
                 case .textPrompt(let prompt): TextPromptSheet(prompt: prompt)
                 case .picture(let picture): PictureSheet(picture: picture)
+                case .shortcuts: ShortcutsSheet()
                 }
             }
             .environmentObject(model)
@@ -177,7 +178,7 @@ struct RootView: View {
                         }
                     }
             }
-            .help("Agents  ⇧⌘A")
+            .help("Agents  \(Shortcuts.agents.label)")
             .popover(isPresented: $model.inboxVisible, arrowEdge: .bottom) {
                 InboxView().environmentObject(model).environment(\.theme, model.theme)
             }
@@ -188,7 +189,7 @@ struct RootView: View {
             } label: {
                 Label("Files", systemImage: "sidebar.right")
             }
-            .help(model.state.filePanelVisible ? "Hide Files  ⇧⌘E" : "Show Files  ⇧⌘E")
+            .help("\(model.state.filePanelVisible ? "Hide Files" : "Show Files")  \(Shortcuts.files.label)")
             .disabled(model.selection == nil || model.settingsShown)
         }
     }
