@@ -327,43 +327,52 @@ final class TerminalController: NSObject, TerminalViewDelegate {
 
     // MARK: - Pasting files and images
 
-    /// Sends bytes to the terminal's machine and types the resulting path, which is how an
+    /// Sends bytes to the terminal's machine and pastes the resulting path, which is how an
     /// agent on another machine is given a screenshot.
     private func upload(name: String, data: Data) {
+        Task { @MainActor in await self.uploadAndPaste(name: name, data: data) }
+    }
+
+    /// Puts one file on the terminal's machine and pastes its path. Errors are shown to the person.
+    private func uploadAndPaste(name: String, data: Data) async {
         guard let model, let session = model.session(machineID), let address = attachedAddress else { return }
         guard data.count <= 8 * 1024 * 1024 else {
             model.errorMessage = "“\(name)” is larger than 8 MB and cannot be pasted."
             return
         }
+        do {
+            let path = try await session.putFile(terminal: address, name: name, data: data)
+            pastePath(path)
+        } catch {
+            model.report(error)
+        }
+    }
+
+    /// Pastes files: on this Mac their paths are pasted as they are; for a remote machine the
+    /// files are sent there first. One at a time, so an agent reads each picture before the next.
+    private func pasteFiles(_ urls: [URL]) {
+        guard let model else { return }
+        let isLocal = model.machine(machineID)?.isLocal == true
         Task { @MainActor in
-            do {
-                let path = try await session.putFile(terminal: address, name: name, data: data)
-                self.typePath(path)
-            } catch {
-                model.report(error)
+            for (index, url) in urls.enumerated() {
+                if index > 0 { try? await Task.sleep(nanoseconds: 700_000_000) }
+                if isLocal {
+                    self.pastePath(url.path)
+                } else if let data = try? Data(contentsOf: url) {
+                    await self.uploadAndPaste(name: url.lastPathComponent, data: data)
+                }
             }
         }
     }
 
-    /// Pastes files: on this Mac their paths are typed as they are; for a remote machine the
-    /// files are sent there first.
-    private func pasteFiles(_ urls: [URL]) {
-        guard let model else { return }
-        if model.machine(machineID)?.isLocal == true {
-            for url in urls { typePath(url.path) }
-            return
-        }
-        for url in urls {
-            guard let data = try? Data(contentsOf: url) else { continue }
-            upload(name: url.lastPathComponent, data: data)
-        }
-    }
-
-    /// Types a path into the program, quoted when it has characters a shell would split on.
-    private func typePath(_ path: String) {
+    /// Pastes a path into the program, quoted when it has characters a shell would split on.
+    /// It must arrive as a paste and not as typed keys: Claude Code attaches a picture only
+    /// when its path is pasted.
+    private func pastePath(_ path: String) {
+        guard stream != nil else { return }
         let safe = path.allSatisfy { $0.isLetter || $0.isNumber || "/._-~+".contains($0) }
         let text = safe ? path : "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        stream?.send(Data((text + " ").utf8))
+        view.pasteText(text + " ")
     }
 
     /// Pastes text into the program the way a terminal pastes it: marked as one paste, so the

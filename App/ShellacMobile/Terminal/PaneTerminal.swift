@@ -355,15 +355,18 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         return true
     }
 
-    /// Puts pasted pictures on the terminal's machine and types the path of each one. An
+    /// Puts pasted pictures on the terminal's machine and pastes the path of each one. An
     /// agent takes a picture's path as the picture, and a shell can use the path in a command.
+    /// The path must arrive as a paste and not as typed keys: Claude Code attaches a picture
+    /// only when its path is pasted.
     private func pastePictures(_ pictures: [UIImage]) {
         guard let session = model?.session(machineID), let address = attachedAddress else { return }
         let files = pictures.compactMap { ChatAttachment.make(image: $0) }
         Task { @MainActor in
             for file in files {
                 guard let path = try? await session.putFile(terminal: address, name: file.name, data: file.data) else { continue }
-                self.stream?.send(Data((path + " ").utf8))
+                guard self.stream != nil else { return }
+                self.view.pasteText(path + " ")
                 // An agent reads the picture file before it takes the next key.
                 try? await Task.sleep(nanoseconds: 700_000_000)
             }
