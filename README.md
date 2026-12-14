@@ -103,3 +103,8 @@ Notarizing needs `NOTARY_KEY` (path to the App Store Connect `.p8`), `NOTARY_KEY
 `https://shellacapp.com/downloads/` and `dist/appcast.xml` to `https://shellacapp.com/appcast.xml`.
 
 The signing keys are in `~/.config/shellac/` and are not in this repo.
+
+## License
+
+Shellac is under the MIT License. See [LICENSE](LICENSE). Highlight.js, in
+`App/Shared/Resources/`, keeps its own BSD license, in `highlight.js-LICENSE.txt`.
