@@ -29,7 +29,7 @@ struct SpacesList: View {
         // Beside a space, the space's side shows the card, so it is not shown twice.
         .connectionBar(enabled: !listBesideSpace)
         .background(SwiftUI.Color(theme.interface.sidebar))
-        .navigationTitle("Spaces")
+        .navigationTitle(titleInList ? "" : "Spaces")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { model.sheet = .settings } label: { Image(systemName: "gearshape") }
@@ -57,6 +57,13 @@ struct SpacesList: View {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
             }
         }
+    }
+
+    /// True on a phone whose list sits beside a space, such as an open iPhone Duo. Its toolbar
+    /// buttons are wide capsules that squeeze an inline title to "Sp…", and the system keeps a
+    /// side column's title inline, so the list shows the title itself.
+    private var titleInList: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && listBesideSpace && !model.machines.isEmpty
     }
 
     /// The projects, with the machines that cannot be reached listed first.
@@ -100,6 +107,19 @@ struct SpacesList: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if titleInList {
+                // Sized and placed like an iPhone's large title.
+                Text("Spaces")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 2)
+                    .background(SwiftUI.Color(theme.interface.sidebar))
+            }
+        }
         // The row of the space that shows is already marked, so the keyboard's ring is not drawn too.
         .focusEffectDisabled()
         .refreshable { await model.refreshGit() }
