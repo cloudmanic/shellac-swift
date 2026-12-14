@@ -128,6 +128,16 @@ final class DebugBridge {
                 guard await terminal.readyToType() else { return say("type failed: not attached") }
                 terminal.type(rest.replacingOccurrences(of: "<CR>", with: "\r").replacingOccurrences(of: "<DOWN>", with: "\u{1b}[B").replacingOccurrences(of: "<ESC>", with: "\u{1b}"))
             }
+        case "pinch":
+            // pinch begin | pinch SCALE | pinch end
+            guard let current else { return }
+            let terminal = model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane)
+            switch rest {
+            case "begin": terminal.pinch(state: .began, scale: 1)
+            case "end": terminal.pinch(state: .ended, scale: 1)
+            default: terminal.pinch(state: .changed, scale: Double(rest) ?? 1)
+            }
+            say("font \(model.settings.terminalFontSize) view \(terminal.view.font.pointSize) grid \(terminal.gridSize.cols)x\(terminal.gridSize.rows)")
         case "focus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).focus() }
         case "clipboard-picture":

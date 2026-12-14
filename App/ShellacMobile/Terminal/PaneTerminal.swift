@@ -80,6 +80,12 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     private var suspended = false
     /// The terminal grid the view currently fits, as last reported by the view.
     private(set) var gridSize: (cols: Int, rows: Int) = (80, 25)
+    /// The text size when the pinch began, or nil when no pinch is under way.
+    private var pinchStart: Double?
+    /// The card in the middle of the pane that shows the text size during a pinch.
+    private let sizeBubble = TextSizeBubble()
+    /// The smallest and largest text sizes, the same as the stepper in settings.
+    static let fontSizes: ClosedRange<Double> = 8...24
 
     /// Creates the view for a pane. Nothing is attached until the view is on screen.
     init(model: MobileModel, machineID: String, paneID: String) {
@@ -109,6 +115,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
             VolumeKeys.shared.release(self.volumeID)
         }
         view.onPastePictures = { [weak self] pictures in self?.pastePictures(pictures) }
+        view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
         view.onMoveToWindow = { [weak self] in
             // Layout runs after the view is added, so the size is only right on the next turn.
             DispatchQueue.main.async { self?.screenChanged() }
@@ -130,8 +137,46 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         })
         view.keyboardAppearance = model.theme.isDark ? .dark : .light
         keyBar.apply(theme: model.theme)
-        let font = UIFont.monospacedSystemFont(ofSize: CGFloat(model.settings.terminalFontSize), weight: .regular)
+        setFont(size: model.settings.terminalFontSize)
+    }
+
+    /// Draws the terminal's text at a size, in points.
+    private func setFont(size: Double) {
+        let font = UIFont.monospacedSystemFont(ofSize: CGFloat(size), weight: .regular)
         if view.font != font { view.font = font }
+    }
+
+    /// Makes the text larger or smaller as two fingers pinch, in whole points, and shows the
+    /// size in the middle of the pane. Only this pane changes while the fingers move. When
+    /// they lift, the size is saved and every other terminal takes it too.
+    @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
+        pinch(state: recognizer.state, scale: Double(recognizer.scale))
+    }
+
+    /// Takes one step of a pinch: where it is, and how far the fingers moved since it began.
+    func pinch(state: UIGestureRecognizer.State, scale: Double) {
+        guard let model else { return }
+        switch state {
+        case .began:
+            pinchStart = model.settings.terminalFontSize
+            sizeBubble.show(Int(model.settings.terminalFontSize), in: host)
+        case .changed:
+            guard let start = pinchStart else { return }
+            let size = min(max((start * scale).rounded(), Self.fontSizes.lowerBound), Self.fontSizes.upperBound)
+            setFont(size: size)
+            sizeBubble.show(Int(size), in: host)
+        default:
+            guard pinchStart != nil else { return }
+            pinchStart = nil
+            sizeBubble.hideSoon()
+            let size = Double(view.font.pointSize)
+            if model.settings.terminalFontSize != size {
+                model.settings.terminalFontSize = size
+                model.terminalFontChanged()
+            }
+            // The program was not told of each step, so it learns the final size once.
+            if !typingOnly { stream?.resize(cols: gridSize.cols, rows: gridSize.rows) }
+        }
     }
 
     /// Reacts to the view coming on screen or leaving it.
@@ -350,7 +395,9 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         MainActor.assumeIsolated {
             gridSize = (max(newCols, 2), max(newRows, 2))
-            if !typingOnly { stream?.resize(cols: newCols, rows: newRows) }
+            // During a pinch the size changes at every step, and an agent redraws its whole
+            // screen at each one, so the program is told only when the pinch ends.
+            if !typingOnly, pinchStart == nil { stream?.resize(cols: newCols, rows: newRows) }
         }
     }
 
@@ -386,6 +433,56 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     nonisolated func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
     /// Nothing to do when a range of rows is redrawn.
     nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+}
+
+/// A dark rounded card with the terminal's text size in large type, such as "12pt". It sits
+/// in the middle of the pane while a pinch changes the size, and fades out after it.
+final class TextSizeBubble: UIView {
+    private let label = UILabel()
+    private var hide: DispatchWorkItem?
+
+    /// Builds the card. It lets touches through, so it never takes the pinch.
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        layer.cornerRadius = 22
+        layer.cornerCurve = .continuous
+        isUserInteractionEnabled = false
+        alpha = 0
+        label.font = .monospacedSystemFont(ofSize: 40, weight: .semibold)
+        label.textColor = .white
+        label.textAlignment = .center
+        addSubview(label)
+    }
+
+    /// The card is made in code only.
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Shows a size in the middle of a view. The card goes in the pane's host and not in the
+    /// terminal view, because the terminal view scrolls and would take the card with it.
+    func show(_ size: Int, in container: UIView?) {
+        guard let container else { return }
+        hide?.cancel()
+        if superview !== container { removeFromSuperview(); container.addSubview(self) }
+        container.bringSubviewToFront(self)
+        label.text = "\(size)pt"
+        label.sizeToFit()
+        let width = label.bounds.width + 48, height = label.bounds.height + 26
+        bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        center = CGPoint(x: container.bounds.midX, y: container.bounds.midY)
+        label.center = CGPoint(x: width / 2, y: height / 2)
+        if alpha < 1 { UIView.animate(withDuration: 0.12) { self.alpha = 1 } }
+    }
+
+    /// Fades the card out a moment after the pinch ends, so the last size can be read.
+    func hideSoon() {
+        hide?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.25) { self?.alpha = 0 }
+        }
+        hide = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
 }
 
 /// Shows a pane's terminal view in SwiftUI. The view belongs to its controller, which

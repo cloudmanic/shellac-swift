@@ -34,7 +34,7 @@ struct SettingsScreen: View {
                     Picker("Theme", selection: $model.settings.themeMode) {
                         ForEach(ThemeMode.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
                     }
-                    Stepper(value: $model.settings.terminalFontSize, in: 8...24, step: 1) {
+                    Stepper(value: $model.settings.terminalFontSize, in: PaneTerminal.fontSizes, step: 1) {
                         HStack {
                             Text("Terminal Text Size")
                             Spacer()
