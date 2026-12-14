@@ -226,21 +226,30 @@ struct AgentsButton: View {
 
     var body: some View {
         let count = model.needsYouCount
-        Button { model.sheet = .agents } label: {
-            Image(systemName: count > 0 ? "tray.full" : "tray")
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 {
-                        Text("\(count)")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .background(SwiftUI.Color(theme.status.blocked), in: Capsule())
-                            .offset(x: 10, y: -8)
+        if #available(iOS 26.0, *) {
+            // The system's own badge. A label drawn with its own badge is too much for the
+            // iPhone Duo's side strip, so the system moves the button up into a bar that hides
+            // the tab row.
+            Button { model.sheet = .agents } label: { Image(systemName: count > 0 ? "tray.full" : "tray") }
+                .badge(count)
+                .accessibilityLabel(count > 0 ? "Agents, \(count) need you" : "Agents")
+        } else {
+            Button { model.sheet = .agents } label: {
+                Image(systemName: count > 0 ? "tray.full" : "tray")
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 {
+                            Text("\(count)")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 17, minHeight: 17)
+                                .background(SwiftUI.Color(theme.status.blocked), in: Capsule())
+                                .offset(x: 10, y: -8)
+                        }
                     }
-                }
+            }
+            .accessibilityLabel(count > 0 ? "Agents, \(count) need you" : "Agents")
         }
-        .accessibilityLabel(count > 0 ? "Agents, \(count) need you" : "Agents")
     }
 }
 
