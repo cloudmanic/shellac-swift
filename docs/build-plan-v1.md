@@ -13,7 +13,7 @@ Shellac is a native Mac app. It is a client for Herdr Core (`hc`), which runs on
 | Topic | Decision |
 |---|---|
 | Platform for v1 | macOS only. Native Swift. |
-| How it is sold | Direct from a website, one-time purchase. Not in the Mac App Store. |
+| How it is shared | Free, as a download from a website. Not in the Mac App Store. |
 | Connection | The app runs the Mac's own `ssh` program. No helper program. No Mosh. No app-installed key. |
 | Reconnect | The app reconnects by itself. It shows a loading indicator. It never asks for a password or passphrase. |
 | Structure | Project > Space > Tab > Panels. A worktree is a child space. |
@@ -33,7 +33,7 @@ Shellac is a native Mac app. It is a client for Herdr Core (`hc`), which runs on
 - Agent status (working, blocked, done, idle, error) and Mac notifications.
 - Light, dark, and system themes.
 - Settings, keyboard shortcuts, command palette.
-- Signed download, automatic updates, license key.
+- Signed download, automatic updates.
 
 **Out (later versions):**
 - Chat mode.
@@ -101,7 +101,7 @@ On each remote machine:
   worktrees/<repo>/<branch-slug>/
 ```
 
-No secrets go in `config/`. The license key goes in the Mac Keychain.
+No secrets go in `config/`.
 
 ## 4. Milestones
 
@@ -160,7 +160,7 @@ Theme tokens, with light, dark, and system. Settings window. Full keyboard contr
 
 ### Milestone 7 — Ready to sell
 
-Code signing and Apple notarization. Automatic updates. License key check for the one-time purchase. Crash reports, with the person's permission. First-run welcome and add-machine flow. Download page.
+Code signing and Apple notarization. Automatic updates. Crash reports, with the person's permission. First-run welcome and add-machine flow. Download page.
 
 **Done when:** a stranger can buy it, install it, add a machine, and start work with no help.
 
@@ -180,8 +180,6 @@ Code signing and Apple notarization. Automatic updates. License key check for th
 None of these block the start.
 
 1. **Oldest macOS version to support.** Suggested: the current version and the one before it.
-2. **Payment and license service** for the one-time purchase.
-3. **Price.**
 
 ## 7. After version 1
 
@@ -200,22 +198,14 @@ Milestones 0 to 7 are built and checked.
 - **Automatic updates.** The app reads `https://shellacapp.com/appcast.xml`. A test on this Mac updated 0.1.0 to 0.1.1 by itself.
 - **Crash reports.** After a crash, the app offers to send the report macOS wrote. It goes through the person's own mail program to `support@cloudmanic.com` (set in `CrashReporter.swift`). Nothing is sent without a click.
 - **Download page.** `site/index.html`. It is not on the web yet.
-- **License.** The app checks keys, `scripts/make-license.swift` makes them, and Settings has a "Buy a License…" button that opens `https://shellacapp.com/buy`.
 
 To put it on the web: upload `site/` to the website, the zip to `/downloads/`, and `dist/appcast.xml` to the top folder.
 
-- **Payment and license service.** `server/` is a small Go server. It sends the buyer to a Stripe payment page, checks the payment with Stripe, and shows the license key. Its tests pass against a stand-in for Stripe, and the real app accepts a key it makes. Decisions made: Stripe, 29 USD, one-time.
-
-Paused. The owner set selling aside to focus on features. These steps are not part of version 1 and wait until the owner asks for them:
-
-1. Pick the Stripe account. The keys in 1Password belong to Harbor and Feasible, not to this product.
-2. Run `server/setup-stripe.sh` with that account's key.
-3. Host `server/` (it has a Dockerfile) and send `/buy` and `/buy/thanks` on the website to it.
-4. Upload `site/`, the zip, and `dist/appcast.xml`.
+- **Price.** Shellac is free. It has no license key and no trial.
 
 The product name is "Shellac", and its site is shellacapp.com. The download page says that Herdr Core is a separate project.
 
-Keys kept outside the repo, in `~/.config/shellac/`: `license-signing-key` and `sparkle-update-key`. Back them up. Without them, no new license and no new update can be signed.
+The update signing key is kept outside the repo, at `~/.config/shellac/sparkle-update-key`. Back it up. Without it, no new update can be signed.
 
 ## Chat view (added 2026-12-11)
 

@@ -16,7 +16,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
             AppModel.shared.start()
-            LicenseManager.shared.start()
             CrashReporter.shared.start(model: AppModel.shared)
             #if DEBUG
             DebugBridge.shared.start()
@@ -50,13 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct ShellacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
-    @StateObject private var license = LicenseManager.shared
 
     var body: some Scene {
         Window("Shellac", id: "main") {
             RootView()
                 .environmentObject(model)
-                .environmentObject(license)
         }
         .windowToolbarStyle(.unified)
         .defaultSize(width: 1280, height: 800)

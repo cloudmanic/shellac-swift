@@ -561,7 +561,6 @@ struct SidebarView: View {
                 .coordinateSpace(name: Self.sidebarList)
                 .onPreferenceChange(SidebarFramesKey.self) { model.sidebarFrames = $0 }
             }
-            TrialBanner()
             MachineStrip()
         }
         .background(SwiftUI.Color(theme.interface.sidebar))

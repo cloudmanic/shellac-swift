@@ -21,7 +21,6 @@ struct SettingsView: View {
         ("general", "General", "gearshape"),
         ("terminal", "Terminal", "terminal"),
         ("machines", "Machines", "server.rack"),
-        ("license", "License", "checkmark.seal"),
     ]
 
     var body: some View {
@@ -47,7 +46,6 @@ struct SettingsView: View {
                 switch model.settingsTab {
                 case "terminal": TerminalSettings()
                 case "machines": MachineSettings()
-                case "license": LicenseSettings()
                 default: GeneralSettings()
                 }
             }

@@ -114,10 +114,6 @@ final class DebugBridge {
                     isARepeat: false, keyCode: ch == "\r" ? 36 : 0
                 ) { window.sendEvent(event) }
             }
-        case "license-verify":
-            // Checks a key without saving it, so a test never changes the real license state.
-            let f = arg.split(separator: " ", maxSplits: 1).map(String.init)
-            if f.count == 2 { try? (LicenseManager.verify(f[1]) ?? "INVALID").write(toFile: f[0], atomically: true, encoding: .utf8) }
         case "rename-space": if let ref = model.selection { model.renameSpace(ref, to: arg) }
         case "rename-tab": if let ref = model.selection, let tab = model.selectedTab(in: ref) { model.renameTab(tab.id, in: ref, to: arg) }
         case "paste-image":
@@ -283,7 +279,7 @@ final class DebugBridge {
         case "snapshot-sidebar":
             // Draws the sidebar by itself, because its see-through background does not show
             // in a window snapshot.
-            let host = NSHostingView(rootView: SidebarView().environmentObject(model).environmentObject(LicenseManager.shared).environment(\.theme, model.theme)
+            let host = NSHostingView(rootView: SidebarView().environmentObject(model).environment(\.theme, model.theme)
                 .frame(width: 250, height: 520).background(SwiftUI.Color(model.theme.interface.sidebar)))
             host.frame = NSRect(x: 0, y: 0, width: 250, height: 520)
             host.layoutSubtreeIfNeeded()

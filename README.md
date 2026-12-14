@@ -58,9 +58,8 @@ iCloud, and `SHELLAC_KEY_FILE` names a file that holds the key. A run with
 | `App/Shellac/` | The Mac app (SwiftUI + SwiftTerm). |
 | `App/ShellacMobile/` | The iPhone and iPad app. |
 | `App/Shared/` | Views both apps use: chat messages, the slash command list, theme helpers. |
-| `scripts/` | Build, release, icon, license and test-driver scripts. |
+| `scripts/` | Build, release, icon and test-driver scripts. |
 | `site/` | The download page. |
-| `server/` | The license server (Go). Takes a paid Stripe session and shows the license key. |
 | `docs/build-plan-v1.md` | The version 1 plan. |
 
 ## Where things are kept
@@ -97,7 +96,6 @@ contain the driver.
 ```sh
 scripts/release.sh                 # signed, notarized zip and update feed in dist/
 scripts/release.sh --no-notarize   # the same, without Apple's check
-swift scripts/make-license.swift <email>   # makes a license key
 ```
 
 Notarizing needs `NOTARY_KEY` (path to the App Store Connect `.p8`), `NOTARY_KEY_ID` and
