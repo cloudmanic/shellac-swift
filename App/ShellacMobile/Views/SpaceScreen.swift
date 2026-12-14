@@ -62,6 +62,7 @@ struct SpaceScreen: View {
         // In a row, the name and the buttons are in the tab row, so a bar would only take
         // height from the panes.
         .toolbar(chrome == .row ? .hidden : .visible, for: .navigationBar)
+        .modifier(BarStaysPut())
         // With a side strip the bar holds only the buttons the system moves into the strip.
         // What is left of it at the top is empty, so the tab row takes that place.
         .ignoresSafeArea(.container, edges: chrome == .strip ? .top : [])
@@ -233,6 +234,20 @@ struct SpaceScreen: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Tab Actions")
+    }
+}
+
+/// Keeps the bar and the tab row on screen while the panes scroll. iOS 27 shrinks the bar
+/// on a scroll, and takes the tab row with it, but a chat that grows by itself and a terminal
+/// give no clear scroll that brings them back.
+private struct BarStaysPut: ViewModifier {
+    /// Turns off the shrinking where the system has it.
+    func body(content: Content) -> some View {
+        if #available(iOS 27.0, *) {
+            content.toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            content
+        }
     }
 }
 
