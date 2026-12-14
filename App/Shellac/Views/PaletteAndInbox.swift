@@ -36,6 +36,7 @@ extension AppModel {
                 PaletteItem(title: "Find File…", symbol: "magnifyingglass", shortcut: "⌘P") { self.findFile() },
                 PaletteItem(title: "Show Changes", symbol: "plus.forwardslash.minus", shortcut: "⇧⌘G") { self.showPanel(.changes) },
                 PaletteItem(title: "Show History", symbol: "clock.arrow.circlepath", shortcut: "⇧⌘Y") { self.showPanel(.history) },
+                PaletteItem(title: "Pull, Rebase and Push", symbol: "arrow.triangle.2.circlepath", shortcut: "⇧⌘S") { self.syncSelectedSpace() },
                 PaletteItem(title: self.settings.chatFullWidth ? "Chat in a Centered Column" : "Chat at Full Width", symbol: "arrow.left.and.right", shortcut: "⇧⌘F") { self.settings.chatFullWidth.toggle() },
                 PaletteItem(title: "New Worktree…", symbol: "arrow.triangle.branch", shortcut: "⇧⌘N") { self.sheet = .newWorktree(parent: ref) },
             ]

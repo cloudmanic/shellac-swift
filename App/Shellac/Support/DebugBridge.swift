@@ -220,6 +220,7 @@ final class DebugBridge {
         case "git-commit": model.gitPanel.commit()
         case "git-push": model.gitPanel.push()
         case "git-pull": model.gitPanel.pull()
+        case "git-sync": model.syncSelectedSpace()
         case "git-fetch": model.gitPanel.fetch()
         case "git-rebase": model.gitPanel.rebase(onto: arg)
         case "git-continue": model.gitPanel.continueRebase()

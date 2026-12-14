@@ -206,6 +206,31 @@ final class GitTests: XCTestCase {
         XCTAssertEqual(snapshot.changes.map(\.path), ["src/app.txt"])
     }
 
+    /// The pull with a rebase and the push that follows it, as the sync key runs them: a
+    /// branch and the server that each have a new commit end with one straight line of
+    /// commits on both, and work that is not committed stays.
+    func testPullRebaseThenPush() throws {
+        try makeClone()
+        try sh("cd '\(root.path)' && git clone -q server.git two 2>/dev/null && cd two && git checkout -q main 2>/dev/null && printf 'theirs\\n' > later.txt && git add -A && git commit -q -m 'Their change' && git push -q 2>/dev/null")
+        try sh("cd '\(path("one"))' && printf 'ours\\n' > mine.txt && git add -A && git commit -q -m 'Our change' && git fetch -q && printf 'draft\\n' > keep.txt")
+
+        let pulled = try sh(GitScripts.pull(folder: path("one"), rebase: true))
+        XCTAssertEqual(pulled.code, 0, pulled.out)
+        let pushed = try sh(GitScripts.push(folder: path("one")))
+        XCTAssertEqual(pushed.code, 0, pushed.out)
+
+        let snapshot = try XCTUnwrap(GitScripts.parseStatus(try sh(GitScripts.status(folder: path("one"))).out))
+        XCTAssertEqual(snapshot.ahead, 0)
+        XCTAssertEqual(snapshot.behind, 0)
+        XCTAssertEqual(snapshot.changes.map(\.path), ["keep.txt"])
+        let commits = GitScripts.parseLog(try sh(GitScripts.log(folder: path("one"), skip: 0)).out).commits
+        XCTAssertEqual(commits.map(\.subject), ["Our change", "Their change", "First commit"])
+        XCTAssertTrue(commits.allSatisfy { $0.parents.count <= 1 })
+        // Nothing is left to move, and git says so in the words the panel looks for.
+        XCTAssertTrue(try sh(GitScripts.pull(folder: path("one"), rebase: true)).out.contains("up to date"))
+        XCTAssertTrue(try sh(GitScripts.push(folder: path("one"))).out.contains("up-to-date"))
+    }
+
     /// A new branch is made on the server by its first push, and has nothing to pull before that.
     func testPushNewBranch() throws {
         try makeClone()

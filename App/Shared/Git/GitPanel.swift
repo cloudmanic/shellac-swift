@@ -301,6 +301,42 @@ final class GitPanel: ObservableObject {
         run("Pulling…", done: { $0.message.contains("up to date") ? "Already up to date" : "Pulled" }) { await $0.pull(rebase: rebase) }
     }
 
+    /// Brings the server's commits in with a rebase, then sends this branch's commits up. A
+    /// branch the server does not have yet is only pushed, because there is nothing to pull.
+    /// The label in the branch bar names each step as it runs.
+    func sync() {
+        // A successful outcome's message is the note shown when it ends.
+        run("Pulling…", done: { $0.message }) { [weak self] repo in
+            guard let state = await repo.snapshot() else {
+                return GitOutcome(succeeded: false, message: "This machine is not connected.")
+            }
+            guard let state else { return GitOutcome(succeeded: false, message: "This folder is not in a git checkout.") }
+            var pulled = false
+            if state.upstream != nil {
+                let pull = await repo.pull(rebase: true)
+                guard pull.succeeded else { return pull }
+                pulled = !Self.saysUpToDate(pull.message)
+            }
+            self?.relabel("Pushing…")
+            let push = await repo.push()
+            guard push.succeeded else { return push }
+            let pushed = !Self.saysUpToDate(push.message)
+            let note = pulled && pushed ? "Pulled and pushed" : pulled ? "Pulled" : pushed ? "Pushed" : "Already up to date"
+            return GitOutcome(succeeded: true, message: note)
+        }
+    }
+
+    /// True when git said there was nothing to move. Pull writes "up to date" and push writes "up-to-date".
+    private static func saysUpToDate(_ message: String) -> Bool {
+        message.contains("up to date") || message.contains("up-to-date")
+    }
+
+    /// Changes the name of the action that runs now, for an action made of more than one step.
+    private func relabel(_ label: String) {
+        guard let current = busy else { return }
+        busy = (current.key, label)
+    }
+
     /// Asks the server what is new.
     func fetch() {
         run("Fetching…", done: { _ in "Fetched" }) { await $0.fetch() }

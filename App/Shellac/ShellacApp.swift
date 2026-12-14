@@ -142,6 +142,9 @@ struct AppCommands: Commands {
             Button("Show History") { model.showPanel(.history) }
                 .keyboardShortcut("y", modifiers: [.command, .shift])
                 .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
+            Button("Pull, Rebase and Push") { model.syncSelectedSpace() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
             Button("Agents") { model.inboxVisible.toggle() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
             Button("Bigger Text") { model.settings.terminalFontSize = min(model.settings.terminalFontSize + 1, 28) }

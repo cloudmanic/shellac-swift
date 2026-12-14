@@ -660,6 +660,16 @@ final class AppModel: ObservableObject {
         if mode == .files { gitPanel.large = false } else { files.fullScreen = false }
     }
 
+    /// Opens the changes in the panel and pulls with a rebase, then pushes, in the front
+    /// space's checkout. The panel is pointed at the space first, because while it is hidden
+    /// it can still point at the space that was in front before.
+    func syncSelectedSpace() {
+        guard let ref = selection, let space = space(ref), !space.cwd.isEmpty else { return }
+        showPanel(.changes)
+        gitPanel.point(session: session(ref.machineID), machineID: ref.machineID, folder: space.cwd)
+        gitPanel.sync()
+    }
+
     /// Shows or hides the file panel.
     func toggleFilePanel() {
         state.filePanelVisible.toggle()
