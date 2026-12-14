@@ -26,6 +26,7 @@ extension AppModel {
         if let ref = selection {
             items += [
                 PaletteItem(title: "New Tab", symbol: "plus.rectangle", shortcut: Shortcuts.newTab.label) { self.addTab(to: ref) },
+                PaletteItem(title: "New Browser Tab", symbol: "globe", shortcut: Shortcuts.newBrowserTab.label) { self.addBrowserTab(to: ref) },
                 PaletteItem(title: "Split Right", symbol: "rectangle.split.2x1", shortcut: Shortcuts.splitRight.label) { self.splitFocusedPane(axis: .horizontal) },
                 PaletteItem(title: "Split Down", symbol: "rectangle.split.1x2", shortcut: Shortcuts.splitDown.label) { self.splitFocusedPane(axis: .vertical) },
                 PaletteItem(title: "Split Left", symbol: "rectangle.split.2x1") { self.splitFocusedPane(axis: .horizontal, before: true) },

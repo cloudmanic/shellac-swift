@@ -133,6 +133,66 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(doc.location(ofPane: space.paneIDs[1])?.space.id, space.id)
     }
 
+    /// A browser pane keeps its page through JSON, and a document written before browser
+    /// panes existed still reads, with every pane a terminal.
+    func testBrowserPaneRoundTrip() throws {
+        var space = Space(name: "Web", project: "Harbor", cwd: "/code/harbor")
+        let tab = ShellacLayout.Tab.browser(url: "https://www.github.com/cloudmanic")
+        space.tabs.append(tab)
+        var doc = LayoutDocument(spaces: [space])
+        XCTAssertEqual(tab.name, "github.com")
+        XCTAssertEqual(try JSONValue.from(doc).decode(LayoutDocument.self), doc)
+
+        let paneID = tab.root.paneIDs[0]
+        doc.updateWeb(pane: paneID) { $0.chromeless = true }
+        XCTAssertEqual(doc.web(pane: paneID)?.isChromeless, true)
+        XCTAssertNil(doc.web(pane: space.paneIDs[0]), "a terminal pane has no page")
+        XCTAssertEqual(doc.space(space.id)?.tabs[1].root.terminalPaneIDs, [])
+        XCTAssertEqual(doc.space(space.id)?.tabs[0].root.terminalPaneIDs, space.tabs[0].root.paneIDs)
+
+        // Changing the page of a terminal pane must not turn it into a browser.
+        doc.updateWeb(pane: space.paneIDs[0]) { $0.url = "https://example.com" }
+        XCTAssertNil(doc.web(pane: space.paneIDs[0]))
+
+        let old = #"{"v":1,"spaces":[{"id":"s","name":"A","project":"","cwd":"/","tabs":[{"id":"t","name":"Tab 1","root":{"pane":{"id":"p"}}}],"createdMs":1}]}"#
+        let read = try JSONDecoder().decode(LayoutDocument.self, from: Data(old.utf8))
+        XCTAssertNil(read.web(pane: "p"))
+    }
+
+    /// A browser tab takes its page's title until a person names it, and only from the
+    /// page in its first pane.
+    func testBrowserTabName() {
+        var space = Space(name: "Web", project: "", cwd: "/")
+        var tab = ShellacLayout.Tab.browser()
+        let first = tab.root.paneIDs[0]
+        let second = Pane(web: BrowserPage(url: "https://example.com"))
+        tab.root = tab.root.splitting(pane: first, axis: .horizontal, newPane: second)
+        space.tabs = [tab]
+        var doc = LayoutDocument(spaces: [space])
+
+        doc.nameTab(fromPage: first, title: "  Pull requests · cloudmanic/shellac-swift and a very long tail  ")
+        XCTAssertEqual(doc.spaces[0].tabs[0].name, "Pull requests · cloudmanic/shellac-swif…")
+        doc.nameTab(fromPage: second.id, title: "Example")
+        XCTAssertNotEqual(doc.spaces[0].tabs[0].name, "Example", "only the first pane names the tab")
+
+        doc.updateTab(space: space.id, tab: tab.id) { $0.name = "Mine"; $0.renamed = true }
+        doc.nameTab(fromPage: first, title: "Another page")
+        XCTAssertEqual(doc.spaces[0].tabs[0].name, "Mine")
+    }
+
+    /// Typed text becomes an address, a bare host gets a scheme, and words become a search.
+    func testWebAddress() {
+        XCTAssertEqual(WebAddress.url(from: "https://github.com/a?b=1")?.absoluteString, "https://github.com/a?b=1")
+        XCTAssertEqual(WebAddress.url(from: " github.com/cloudmanic ")?.absoluteString, "https://github.com/cloudmanic")
+        XCTAssertEqual(WebAddress.url(from: "localhost:3000/x")?.absoluteString, "http://localhost:3000/x")
+        XCTAssertEqual(WebAddress.url(from: "192.168.1.5:8080")?.absoluteString, "http://192.168.1.5:8080")
+        XCTAssertEqual(WebAddress.url(from: "swift actors & tasks")?.absoluteString, "https://www.google.com/search?q=swift%20actors%20%26%20tasks")
+        XCTAssertNil(WebAddress.url(from: "   "))
+        XCTAssertTrue(WebAddress.isShareable("https://example.com/a"))
+        XCTAssertFalse(WebAddress.isShareable("about:blank"))
+        XCTAssertEqual(WebAddress.host(of: "https://www.github.com/x"), "github.com")
+    }
+
     /// Spaces group by project across machines, worktrees nest, and order is respected.
     func testSidebarOrder() {
         let siblings: [(id: String, key: Double)] = [("a", 100), ("b", 200), ("c", 300)]

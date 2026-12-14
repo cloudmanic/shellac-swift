@@ -43,6 +43,9 @@ targets:
         SUFeedURL: https://github.com/cloudmanic/shellac-swift/releases/latest/download/appcast.xml
         SUPublicEDKey: "xkBcGmj2a1ohaSIaH/MazV2GFW67UQ7n3iRDGuD+swI="
         SUEnableAutomaticChecks: true
+        # Browser panes open any page a person types, including ones served without https.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
     # The key and the machine list are shared with the iPhone and iPad app through the
     # person's iCloud account. Apple allows that only with the profile in signing/.
     entitlements:
@@ -112,6 +115,9 @@ targets:
         NSPhotoLibraryUsageDescription: Shellac sends the pictures you pick to your agent.
         NSLocalNetworkUsageDescription: Shellac connects to the machines you add, which can be on your local network.
         ITSAppUsesNonExemptEncryption: false
+        # Browser panes open any page a person types, including ones served without https.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
     # The same keychain group and iCloud store as the Mac app, so both hold the same key
     # and the same machine list.
     entitlements:

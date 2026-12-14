@@ -76,6 +76,9 @@ struct AppCommands: Commands {
             Button("New Tab") { if let ref = model.selection { model.addTab(to: ref) } }
                 .keyboardShortcut(Shortcuts.newTab)
                 .disabled(model.selection == nil)
+            Button("New Browser Tab") { if let ref = model.selection { model.addBrowserTab(to: ref) } }
+                .keyboardShortcut(Shortcuts.newBrowserTab)
+                .disabled(model.selection == nil)
             Button("New Space…") { model.sheet = .newSpace(project: nil) }
                 .keyboardShortcut(Shortcuts.newSpace)
             Button("New Worktree…") { if let ref = model.selection { model.sheet = .newWorktree(parent: ref) } }
@@ -130,6 +133,18 @@ struct AppCommands: Commands {
         CommandGroup(after: .toolbar) {
             Button("Command Palette") { model.paletteVisible.toggle() }
                 .keyboardShortcut(Shortcuts.palette)
+            Divider()
+            // The browser keys act on the pane the person is in, so they do nothing in a terminal.
+            Button("Reload Page") { model.reloadFocusedPage() }
+                .keyboardShortcut(Shortcuts.reloadPage)
+                .disabled(model.focusedBrowser == nil)
+            Button(model.focusedBrowser?.page.isChromeless == true ? "Show Browser Toolbar" : "Hide Browser Toolbar") { model.toggleChromelessFocused() }
+                .keyboardShortcut(Shortcuts.browserToolbar)
+                .disabled(model.focusedBrowser == nil)
+            Button("Open Location…") { model.openLocationFocused() }
+                .keyboardShortcut(Shortcuts.openLocation)
+                .disabled(model.focusedBrowser.map { $0.page.isChromeless } ?? true)
+            Divider()
             Button(model.state.filePanelVisible ? "Hide Files" : "Show Files") { model.toggleFilePanel() }
                 .keyboardShortcut(Shortcuts.files)
                 .disabled(model.selection == nil)

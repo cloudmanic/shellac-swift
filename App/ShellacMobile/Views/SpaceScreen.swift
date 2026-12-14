@@ -52,7 +52,7 @@ struct SpaceScreen: View {
                 }
                 if let tab, let pane = model.focusedPane(in: tab) {
                     if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
-                    chatSwitch(pane)
+                    if !isBrowser(pane) { chatSwitch(pane) }
                     actions(tab: tab, pane: pane)
                 }
             }
@@ -126,7 +126,7 @@ struct SpaceScreen: View {
             if model.gitStatus(ref) != nil { GitButton(ref: ref) }
             if let pane = model.focusedPane(in: tab) {
                 if canZoom(tab) { zoomSwitch(tab: tab, pane: pane) }
-                chatSwitch(pane)
+                if !isBrowser(pane) { chatSwitch(pane) }
                 actions(tab: tab, pane: pane, inRow: true)
             }
         }
@@ -175,6 +175,11 @@ struct SpaceScreen: View {
         .accessibilityLabel(zoomed ? "Show All Panes" : "Zoom Pane")
     }
 
+    /// True when a pane shows a web page. A browser has no agent, so it has no chat to show.
+    private func isBrowser(_ pane: String) -> Bool {
+        model.web(machineID: ref.machineID, paneID: pane) != nil
+    }
+
     /// The switch between the terminal and the chat view of the pane the person works in.
     private func chatSwitch(_ pane: String) -> some View {
         let chat = model.isChat(machineID: ref.machineID, paneID: pane)
@@ -188,8 +193,22 @@ struct SpaceScreen: View {
     /// touch area as the buttons beside it, which a button style cannot give to a menu.
     private func actions(tab: LayoutTab, pane: String, inRow: Bool = false) -> some View {
         Menu {
+            if let page = model.web(machineID: ref.machineID, paneID: pane) {
+                Section {
+                    Button("Reload Page", systemImage: "arrow.clockwise") { model.reloadPage(machineID: ref.machineID, paneID: pane) }
+                    Button(page.isChromeless ? "Show Toolbar" : "Hide Toolbar", systemImage: page.isChromeless ? "eye" : "eye.slash") {
+                        model.setChromeless(!page.isChromeless, machineID: ref.machineID, paneID: pane)
+                    }
+                    if WebAddress.isShareable(page.url), let url = URL(string: page.url) {
+                        Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(url) }
+                    }
+                }
+            }
             Section {
-                Button("New Tab", systemImage: "plus") { model.addTab(to: ref) }
+                Button("New Terminal Tab", systemImage: "terminal") { model.addTab(to: ref) }
+                Button("New Browser Tab", systemImage: "globe") { model.addBrowserTab(to: ref) }
+            }
+            Section {
                 Button("Split Right", systemImage: "rectangle.split.2x1") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .horizontal) }
                 Button("Split Down", systemImage: "rectangle.split.1x2") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .vertical) }
                 if canZoom(tab) {
@@ -249,10 +268,14 @@ private struct TabStrip: View {
                 }
                 .onChange(of: selected) { _, id in withAnimation { proxy.scrollTo(id, anchor: .center) } }
             }
-            Button { model.addTab(to: ref) } label: {
+            Menu {
+                Button("Open Terminal", systemImage: "terminal") { model.addTab(to: ref) }
+                Button("Open Browser", systemImage: "globe") { model.addBrowserTab(to: ref) }
+            } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .medium))
                     .frame(width: 44, height: theme.metrics.tabBarHeight)
+                    .contentShape(Rectangle())
             }
             .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
             .accessibilityLabel("New Tab")
@@ -300,11 +323,12 @@ private struct PanePicker: View {
             HStack(spacing: 6) {
                 ForEach(Array(tab.root.paneIDs.enumerated()), id: \.element) { index, pane in
                     let terminal = model.terminal(machineID: ref.machineID, paneID: pane)
+                    let page = model.web(machineID: ref.machineID, paneID: pane)
                     let on = pane == focused
                     Button { model.paneFocused(machineID: ref.machineID, paneID: pane) } label: {
                         HStack(spacing: 6) {
                             StatusDot(state: terminal?.agentState, size: 6)
-                            Text(terminal?.displayName ?? "Pane \(index + 1)").lineLimit(1)
+                            Text(page.map { WebAddress.host(of: $0.url) ?? "Browser" } ?? terminal?.displayName ?? "Pane \(index + 1)").lineLimit(1)
                         }
                         .font(.system(size: theme.metrics.uiFontSize - 4, weight: on ? .semibold : .regular))
                         .padding(.horizontal, 10)
@@ -365,7 +389,9 @@ struct PaneView: View {
 
     var body: some View {
         Group {
-            if let terminal = model.terminal(machineID: machineID, paneID: paneID) {
+            if let page = model.web(machineID: machineID, paneID: paneID) {
+                WebPaneScreen(browser: model.webController(machineID: machineID, paneID: paneID), page: page, machineID: machineID, paneID: paneID)
+            } else if let terminal = model.terminal(machineID: machineID, paneID: paneID) {
                 if model.isChat(machineID: machineID, paneID: paneID), let feed = model.chatFeed(machineID: machineID, paneID: paneID) {
                     ChatScreen(
                         machineID: machineID, paneID: paneID, terminal: terminal, feed: feed,

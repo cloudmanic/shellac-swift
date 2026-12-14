@@ -134,6 +134,9 @@ final class AppModel: ObservableObject {
     private(set) var sessions: [String: MachineSession] = [:]
     private(set) var stores: [String: LayoutStore] = [:]
     private var terminalControllers: [String: TerminalController] = [:]
+    /// The web view of each browser pane, kept while its pane exists so a page is not
+    /// loaded again on every tab switch.
+    private var webControllers: [String: WebPaneController] = [:]
     #if DEBUG
     /// The last link a test opened.
     var lastOpenedLink: URL?
@@ -449,6 +452,12 @@ final class AppModel: ObservableObject {
     func focusCurrentTerminal() {
         DispatchQueue.main.async { [self] in
             guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+            if let page = web(machineID: ref.machineID, paneID: pane) {
+                let browser = webController(machineID: ref.machineID, paneID: pane)
+                // A page with no address yet waits for one, so the keyboard goes to its field.
+                if page.url.isEmpty, !page.isChromeless { browser.wantsAddressField = true } else { browser.focus() }
+                return
+            }
             controller(machineID: ref.machineID, paneID: pane).focus()
             markSeen(machineID: ref.machineID, paneID: pane)
         }
@@ -577,6 +586,108 @@ final class AppModel: ObservableObject {
                 controller.sync()
             }
         }
+        syncWebControllers(machineID: machineID)
+    }
+
+    // MARK: - Browser panes
+
+    /// The web page a pane shows, or nil when the pane is a terminal.
+    func web(machineID: String, paneID: String) -> BrowserPage? {
+        stores[machineID]?.document.web(pane: paneID)
+    }
+
+    /// The controller that owns a browser pane's web view, made on first use.
+    func webController(machineID: String, paneID: String) -> WebPaneController {
+        let key = "\(machineID)/\(paneID)"
+        if let existing = webControllers[key] { return existing }
+        let made = WebPaneController(machineID: machineID, paneID: paneID, store: stores[machineID])
+        made.webView.onFocus = { [weak self] in self?.paneFocused(machineID: machineID, paneID: paneID) }
+        made.webView.onMenu = { [weak self] menu in self?.decorate(menu, machineID: machineID, paneID: paneID) }
+        webControllers[key] = made
+        // Views ask for a controller while they draw, and the first page must not start
+        // loading in the middle of that.
+        DispatchQueue.main.async { [weak self] in
+            if let page = self?.web(machineID: machineID, paneID: paneID) { made.follow(page) }
+        }
+        return made
+    }
+
+    /// Opens each browser pane's address after the layout changed, perhaps on another
+    /// device, and lets go of the web views whose pane is gone or is a terminal again.
+    private func syncWebControllers(machineID: String) {
+        guard let store = stores[machineID], store.loaded else { return }
+        for (key, browser) in webControllers where browser.machineID == machineID {
+            if let page = store.document.web(pane: browser.paneID) {
+                browser.follow(page)
+            } else {
+                browser.shutdown()
+                webControllers.removeValue(forKey: key)
+            }
+        }
+    }
+
+    /// Adds a tab with an empty browser to a space and brings it to the front, with the
+    /// keyboard in its address field.
+    func addBrowserTab(to ref: SpaceRef) {
+        guard space(ref) != nil else { return }
+        let tab = LayoutTab.browser()
+        stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.tabs.append(tab) } }
+        webController(machineID: ref.machineID, paneID: tab.root.paneIDs[0]).wantsAddressField = true
+        selectTab(tab.id, in: ref)
+    }
+
+    /// Shows a browser pane with or without its toolbar. The choice is saved in the layout,
+    /// so every device shows the page the same way.
+    func setChromeless(_ on: Bool, machineID: String, paneID: String) {
+        stores[machineID]?.mutate { $0.updateWeb(pane: paneID) { $0.chromeless = on ? true : nil } }
+        if !on { webControllers["\(machineID)/\(paneID)"]?.wantsAddressField = false }
+    }
+
+    /// The browser of the focused pane of the front tab, when that pane is a browser.
+    var focusedBrowser: (machineID: String, paneID: String, page: BrowserPage)? {
+        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab),
+              let page = web(machineID: ref.machineID, paneID: pane) else { return nil }
+        return (ref.machineID, pane, page)
+    }
+
+    /// Loads the focused browser pane's page again.
+    func reloadFocusedPage() {
+        guard let found = focusedBrowser else { return }
+        webController(machineID: found.machineID, paneID: found.paneID).reload()
+    }
+
+    /// Shows or hides the toolbar of the focused browser pane.
+    func toggleChromelessFocused() {
+        guard let found = focusedBrowser else { return }
+        setChromeless(!found.page.isChromeless, machineID: found.machineID, paneID: found.paneID)
+    }
+
+    /// Puts the keyboard in the focused browser pane's address field.
+    func openLocationFocused() {
+        guard let found = focusedBrowser, !found.page.isChromeless else { return }
+        webController(machineID: found.machineID, paneID: found.paneID).wantsAddressField = true
+    }
+
+    /// Shows the choice between a terminal tab and a browser tab under the pointer.
+    func showNewTabMenu(for ref: SpaceRef) {
+        let menu = NSMenu()
+        menu.addItem(ActionMenuItem(title: "Open Terminal", symbol: "terminal", key: "t") { [weak self] in self?.addTab(to: ref) })
+        menu.addItem(ActionMenuItem(title: "Open Browser", symbol: "globe", key: "t", shift: true) { [weak self] in self?.addBrowserTab(to: ref) })
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    /// Adds the pane's own items to a browser pane's right-click menu, in place of the
+    /// page's own reload, so the menu reads the same as a terminal pane's.
+    private func decorate(_ menu: NSMenu, machineID: String, paneID: String) {
+        menu.items.removeAll { $0.identifier?.rawValue == "WKMenuItemIdentifierReload" }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        for action in paneActions(machineID: machineID, paneID: paneID) {
+            guard let action else {
+                menu.addItem(.separator())
+                continue
+            }
+            menu.addItem(ActionMenuItem(title: action.title, symbol: action.symbol, key: action.key ?? "", shift: action.shift, handler: action.action))
+        }
     }
 
     // MARK: - Chat view
@@ -607,7 +718,7 @@ final class AppModel: ObservableObject {
 
     /// Switches the focused pane of the front tab between the terminal and the chat view.
     func toggleChat() {
-        guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
+        guard focusedBrowser == nil, let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
         setChat(!isChat(machineID: ref.machineID, paneID: pane), machineID: ref.machineID, paneID: pane)
     }
 
@@ -700,6 +811,10 @@ final class AppModel: ObservableObject {
     func focusCurrentPane() {
         guard let ref = selection, let tab = selectedTab(in: ref), let pane = focusedPane(in: tab) else { return }
         if isChat(machineID: ref.machineID, paneID: pane) { return }
+        if web(machineID: ref.machineID, paneID: pane) != nil {
+            webController(machineID: ref.machineID, paneID: pane).focus()
+            return
+        }
         let view = controller(machineID: ref.machineID, paneID: pane).view
         view.window?.makeFirstResponder(view)
     }
@@ -998,13 +1113,15 @@ final class AppModel: ObservableObject {
 
     /// Renames a tab.
     func renameTab(_ tabID: String, in ref: SpaceRef, to name: String) {
-        stores[ref.machineID]?.mutate { $0.updateTab(space: ref.spaceID, tab: tabID) { $0.name = name } }
+        stores[ref.machineID]?.mutate { $0.updateTab(space: ref.spaceID, tab: tabID) { $0.name = name; $0.renamed = true } }
     }
 
     /// Asks before closing a tab, because its terminals are ended and that cannot be undone.
     func confirmCloseTab(_ tabID: String, in ref: SpaceRef) {
         guard let tab = space(ref)?.tabs.first(where: { $0.id == tabID }) else { return }
-        let count = tab.root.paneIDs.count
+        // Only terminals are lost when a tab closes. A browser tab closes without a question.
+        let count = tab.root.terminalPaneIDs.count
+        guard count > 0 else { return closeTab(tabID, in: ref) }
         confirm = ConfirmPrompt(
             title: "Close “\(tab.name)”?",
             message: count == 1 ? "Its terminal will be closed." : "Its \(count) terminals will be closed.",
@@ -1087,12 +1204,33 @@ final class AppModel: ObservableObject {
     func paneActions(machineID: String, paneID: String) -> [PaneAction?] {
         guard let located = stores[machineID]?.document.location(ofPane: paneID) else { return [] }
         let zoomed = zoomedPane(in: located.tab) == paneID
-        var actions: [PaneAction?] = [
+        var actions: [PaneAction?] = []
+        if let page = web(machineID: machineID, paneID: paneID) {
+            actions += [
+                PaneAction(title: "Reload Page", symbol: "arrow.clockwise", key: "r") { [weak self] in
+                    self?.webController(machineID: machineID, paneID: paneID).reload()
+                },
+                PaneAction(title: page.isChromeless ? "Show Toolbar" : "Hide Toolbar", symbol: page.isChromeless ? "menubar.rectangle" : "rectangle", key: "b", shift: true) { [weak self] in
+                    self?.setChromeless(!page.isChromeless, machineID: machineID, paneID: paneID)
+                },
+            ]
+            if let url = URL(string: page.url), WebAddress.isShareable(page.url) {
+                actions += [
+                    PaneAction(title: "Copy Page Address", symbol: "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    },
+                    PaneAction(title: "Open in Default Browser", symbol: "safari") { NSWorkspace.shared.open(url) },
+                ]
+            }
+            actions.append(nil)
+        }
+        actions += [
             PaneAction(title: "Split Right", symbol: "rectangle.righthalf.inset.filled", key: "d") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .horizontal) },
             PaneAction(title: "Split Left", symbol: "rectangle.lefthalf.inset.filled") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .horizontal, before: true) },
             PaneAction(title: "Split Down", symbol: "rectangle.bottomhalf.inset.filled", key: "d", shift: true) { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .vertical) },
             PaneAction(title: "Split Up", symbol: "rectangle.tophalf.inset.filled") { [weak self] in self?.splitPane(machineID: machineID, paneID: paneID, axis: .vertical, before: true) },
-        ]
+        ] as [PaneAction?]
         // The chat view only has something to show for an agent, so it is offered for one.
         let chat = isChat(machineID: machineID, paneID: paneID)
         if chat || terminal(machineID: machineID, paneID: paneID).flatMap({ claudeProcess(in: $0) }) != nil {

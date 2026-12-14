@@ -54,6 +54,35 @@ final class DebugBridge {
             let machine = f.count > 3 ? model.machines.first { $0.name == f[3] } : model.machines.first
             if f.count >= 3, let machine { model.createSpace(machineID: machine.id, name: f[1], project: f[0], cwd: f[2]) }
         case "tab": if let ref = model.selection { model.addTab(to: ref) }
+        case "browser-tab": if let ref = model.selection { model.addBrowserTab(to: ref) }
+        case "web-open":
+            // Opens an address in the focused browser pane, as if the person typed it.
+            if let found = model.focusedBrowser { model.webController(machineID: found.machineID, paneID: found.paneID).open(arg) }
+        case "web-click":
+            // Follows the first link in the focused page whose address holds the text, the
+            // way a click does.
+            if let found = model.focusedBrowser {
+                let browser = model.webController(machineID: found.machineID, paneID: found.paneID)
+                browser.personActed()
+                let text = arg.replacingOccurrences(of: "'", with: "")
+                browser.webView.evaluateJavaScript("(function(){var a=[...document.querySelectorAll('a')].find(function(l){return l.href.indexOf('\(text)')>=0}); if(a){a.click(); return a.href} return 'none'})()") { _, _ in }
+            }
+        case "web-chromeless":
+            if let found = model.focusedBrowser { model.setChromeless(arg == "on", machineID: found.machineID, paneID: found.paneID) }
+        case "web-reload": model.reloadFocusedPage()
+        case "web-dump":
+            // Writes the focused browser pane's page as the layout has it and as it shows.
+            if let found = model.focusedBrowser, let ref = model.selection, let tab = model.selectedTab(in: ref) {
+                let browser = model.webController(machineID: found.machineID, paneID: found.paneID)
+                let lines = [
+                    "layout=\(found.page.url)", "chromeless=\(found.page.isChromeless)",
+                    "shown=\(browser.webView.url?.absoluteString ?? "")", "title=\(browser.title)",
+                    "tab=\(tab.name)", "tabs=\(model.space(ref)?.tabs.count ?? 0)",
+                ]
+                try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
+            } else {
+                try? "none".write(toFile: arg, atomically: true, encoding: .utf8)
+            }
         case "split-right": model.splitFocusedPane(axis: .horizontal)
         case "split-down": model.splitFocusedPane(axis: .vertical)
         case "split-left": model.splitFocusedPane(axis: .horizontal, before: true)

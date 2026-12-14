@@ -96,6 +96,20 @@ final class DebugBridge {
             model.createSpace(machineID: machine.id, name: words[1], project: words[2] == "-" ? "" : words[2], cwd: words[3])
         case "new-tab":
             if let current { model.addTab(to: current.ref) }
+        case "browser-tab":
+            if let current { model.addBrowserTab(to: current.ref) }
+        case "web-open":
+            // Opens an address in the focused browser pane, as if the person typed it.
+            if let current, model.web(machineID: current.ref.machineID, paneID: current.pane) != nil {
+                model.webController(machineID: current.ref.machineID, paneID: current.pane).open(rest)
+            }
+        case "web-chromeless":
+            if let current { model.setChromeless(rest == "on", machineID: current.ref.machineID, paneID: current.pane) }
+        case "web-dump":
+            // Says the focused browser pane's page as the layout has it and as it shows.
+            guard let current, let page = model.web(machineID: current.ref.machineID, paneID: current.pane) else { return say("web none") }
+            let browser = model.webController(machineID: current.ref.machineID, paneID: current.pane)
+            say("web layout=\(page.url) chromeless=\(page.isChromeless) shown=\(browser.webView.url?.absoluteString ?? "") tab=\(current.tab.name)")
         case "tab":
             if let current, let space = model.space(current.ref), let index = Int(rest), space.tabs.indices.contains(index) {
                 model.selectTab(space.tabs[index].id, in: current.ref)

@@ -35,16 +35,21 @@ public enum SplitAxis: String, Codable, Sendable {
     case vertical
 }
 
-/// One leaf of a tab: a place a terminal is shown. The terminal is found by its pane label,
-/// so a pane with no matching terminal is simply empty.
+/// One leaf of a tab: a place a terminal or a web page is shown. The terminal is found by its
+/// pane label, so a pane with no matching terminal is simply empty.
 public struct Pane: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     /// True when the pane shows the chat view and not the terminal. It is part of the layout,
     /// so the pane opens the same way on every device.
     public var chat: Bool?
+    /// The web page the pane shows. A pane with a page is a browser and has no terminal.
+    public var web: BrowserPage?
 
-    /// Creates a pane with a fresh id.
-    public init(id: String = LayoutID.make()) { self.id = id }
+    /// Creates a pane with a fresh id: a terminal pane, or a browser when it has a page.
+    public init(id: String = LayoutID.make(), web: BrowserPage? = nil) {
+        self.id = id
+        self.web = web
+    }
 }
 
 /// A divider between two or more children. `fractions` are the children's shares and sum to 1.
@@ -110,6 +115,17 @@ public indirect enum PaneNode: Codable, Equatable, Sendable {
         }
     }
 
+    /// Every pane in the tree, in reading order.
+    public var panes: [Pane] {
+        switch self {
+        case .pane(let p): return [p]
+        case .split(let s): return s.children.flatMap(\.panes)
+        }
+    }
+
+    /// The panes that show a terminal, which are the ones whose closing ends something.
+    public var terminalPaneIDs: [String] { panes.filter { $0.web == nil }.map(\.id) }
+
     /// Finds a pane in the tree.
     public func pane(_ id: String) -> Pane? {
         switch self {
@@ -127,6 +143,19 @@ public indirect enum PaneNode: Codable, Equatable, Sendable {
             return .pane(p)
         case .split(var s):
             s.children = s.children.map { $0.settingChat(pane: id, to: on) }
+            return .split(s)
+        }
+    }
+
+    /// Returns the tree with one pane changed.
+    public func updatingPane(_ id: String, _ change: (inout Pane) -> Void) -> PaneNode {
+        switch self {
+        case .pane(var p):
+            guard p.id == id else { return self }
+            change(&p)
+            return .pane(p)
+        case .split(var s):
+            s.children = s.children.map { $0.updatingPane(id, change) }
             return .split(s)
         }
     }
@@ -199,12 +228,19 @@ public struct Tab: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var root: PaneNode
+    /// True once a person named the tab. Until then a browser tab takes its page's title.
+    public var renamed: Bool?
 
     /// Creates a tab holding a single pane.
     public init(id: String = LayoutID.make(), name: String, root: PaneNode = .pane(Pane())) {
         self.id = id
         self.name = name
         self.root = root
+    }
+
+    /// Creates a tab that holds one browser pane.
+    public static func browser(url: String = "") -> Tab {
+        Tab(name: WebAddress.host(of: url) ?? "Browser", root: .pane(Pane(web: BrowserPage(url: url))))
     }
 }
 
@@ -312,4 +348,32 @@ public struct LayoutDocument: Codable, Equatable, Sendable {
 
     /// Every pane id anywhere in the layout.
     public var allPaneIDs: Set<String> { Set(spaces.flatMap(\.paneIDs)) }
+
+    /// The web page a pane shows, or nil when the pane is a terminal.
+    public func web(pane paneID: String) -> BrowserPage? {
+        location(ofPane: paneID)?.tab.root.pane(paneID)?.web
+    }
+
+    /// Changes the web page of a browser pane. A terminal pane is left alone.
+    public mutating func updateWeb(pane paneID: String, _ change: (inout BrowserPage) -> Void) {
+        guard let found = location(ofPane: paneID) else { return }
+        updateTab(space: found.space.id, tab: found.tab.id) { tab in
+            tab.root = tab.root.updatingPane(paneID) { pane in
+                guard var page = pane.web else { return }
+                change(&page)
+                pane.web = page
+            }
+        }
+    }
+
+    /// Names a tab after the page in its first pane, unless a person has named the tab.
+    /// Long titles are cut, because a tab has little room.
+    public mutating func nameTab(fromPage paneID: String, title: String) {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let found = location(ofPane: paneID),
+              found.tab.renamed != true, found.tab.root.paneIDs.first == paneID else { return }
+        let name = text.count > 40 ? String(text.prefix(39)) + "…" : text
+        guard found.tab.name != name else { return }
+        updateTab(space: found.space.id, tab: found.tab.id) { $0.name = name }
+    }
 }

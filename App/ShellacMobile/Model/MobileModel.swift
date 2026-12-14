@@ -132,6 +132,9 @@ final class MobileModel: ObservableObject {
     private var stores: [String: LayoutStore] = [:]
     private var cancellables: [String: Set<AnyCancellable>] = [:]
     private var terminals: [String: PaneTerminal] = [:]
+    /// The web view of each browser pane, kept while its pane exists so a page is not
+    /// loaded again each time it shows.
+    private var webControllers: [String: WebPaneController] = [:]
     private var chatFeeds: [String: ChatFeed] = [:]
     private var chatComposers: [String: ChatComposer] = [:]
     /// The machines where an install of Core was tried in this run, so it is tried once.
@@ -569,6 +572,63 @@ final class MobileModel: ObservableObject {
                 chatComposers[key] = nil
             }
         }
+        syncWebControllers(machineID: machineID)
+    }
+
+    // MARK: - Browser panes
+
+    /// The web page a pane shows, or nil when the pane is a terminal.
+    func web(machineID: String, paneID: String) -> BrowserPage? {
+        stores[machineID]?.document.web(pane: paneID)
+    }
+
+    /// The controller that owns a browser pane's web view, made on first use.
+    func webController(machineID: String, paneID: String) -> WebPaneController {
+        let key = "\(machineID)/\(paneID)"
+        if let existing = webControllers[key] { return existing }
+        let made = WebPaneController(machineID: machineID, paneID: paneID, store: stores[machineID])
+        webControllers[key] = made
+        // Views ask for a controller while they draw, and the first page must not start
+        // loading in the middle of that.
+        DispatchQueue.main.async { [weak self] in
+            if let page = self?.web(machineID: machineID, paneID: paneID) { made.follow(page) }
+        }
+        return made
+    }
+
+    /// Opens each browser pane's address after the layout changed, perhaps on another
+    /// device, and lets go of the web views whose pane is gone or is a terminal again.
+    private func syncWebControllers(machineID: String) {
+        guard let store = stores[machineID], store.loaded else { return }
+        for (key, browser) in webControllers where browser.machineID == machineID {
+            if let page = store.document.web(pane: browser.paneID) {
+                browser.follow(page)
+            } else {
+                browser.shutdown()
+                webControllers.removeValue(forKey: key)
+            }
+        }
+    }
+
+    /// Adds a tab with an empty browser to a space and brings it to the front, with the
+    /// keyboard in its address field.
+    func addBrowserTab(to ref: SpaceRef) {
+        guard space(ref) != nil else { return }
+        let tab = LayoutTab.browser()
+        stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.tabs.append(tab) } }
+        webController(machineID: ref.machineID, paneID: tab.root.paneIDs[0]).wantsAddressField = true
+        selectTab(tab.id, in: ref)
+    }
+
+    /// Shows a browser pane with or without its toolbar. The choice is saved in the layout,
+    /// so every device shows the page the same way.
+    func setChromeless(_ on: Bool, machineID: String, paneID: String) {
+        stores[machineID]?.mutate { $0.updateWeb(pane: paneID) { $0.chromeless = on ? true : nil } }
+    }
+
+    /// Loads a browser pane's page again.
+    func reloadPage(machineID: String, paneID: String) {
+        webController(machineID: machineID, paneID: paneID).reload()
     }
 
     /// Starts a shell for a pane, in a folder, labelled so it shows in that pane.
@@ -738,13 +798,15 @@ final class MobileModel: ObservableObject {
 
     /// Renames a tab.
     func renameTab(_ tabID: String, in ref: SpaceRef, to name: String) {
-        stores[ref.machineID]?.mutate { $0.updateTab(space: ref.spaceID, tab: tabID) { $0.name = name } }
+        stores[ref.machineID]?.mutate { $0.updateTab(space: ref.spaceID, tab: tabID) { $0.name = name; $0.renamed = true } }
     }
 
     /// Asks before closing a tab, because its terminals are ended and that cannot be undone.
     func confirmCloseTab(_ tabID: String, in ref: SpaceRef) {
         guard let tab = space(ref)?.tabs.first(where: { $0.id == tabID }) else { return }
-        let count = tab.root.paneIDs.count
+        // Only terminals are lost when a tab closes. A browser tab closes without a question.
+        let count = tab.root.terminalPaneIDs.count
+        guard count > 0 else { return closeTab(tabID, in: ref) }
         confirm = MobileConfirm(
             title: "Close “\(tab.name)”?",
             message: count == 1 ? "Its terminal will be closed." : "Its \(count) terminals will be closed.",

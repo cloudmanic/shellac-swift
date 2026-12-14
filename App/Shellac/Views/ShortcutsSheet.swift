@@ -49,6 +49,7 @@ struct ShortcutGroup: Identifiable {
             ShortcutRow("New Space", Shortcuts.newSpace),
             ShortcutRow("New Worktree", Shortcuts.newWorktree),
             ShortcutRow("New Tab", Shortcuts.newTab),
+            ShortcutRow("New Browser Tab", Shortcuts.newBrowserTab),
             ShortcutRow("Close Tab", Shortcuts.closeTab),
             ShortcutRow("Next Tab", Shortcuts.nextTab),
             ShortcutRow("Previous Tab", Shortcuts.previousTab),
@@ -87,6 +88,11 @@ struct ShortcutGroup: Identifiable {
             ShortcutRow("Pull, Rebase and Push", Shortcuts.sync),
             ShortcutRow("Commit the Message", keys: "⌘↩"),
             ShortcutRow("Back", keys: "esc"),
+        ]),
+        ShortcutGroup(title: "Browser", rows: [
+            ShortcutRow("Reload Page", Shortcuts.reloadPage),
+            ShortcutRow("Show or Hide the Toolbar", Shortcuts.browserToolbar),
+            ShortcutRow("Type an Address", Shortcuts.openLocation),
         ]),
     ]
 }

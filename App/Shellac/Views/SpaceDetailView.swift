@@ -51,9 +51,12 @@ struct PaneView: View {
         // A zoomed pane is alone on screen, so it needs no mark to tell it from the others.
         let multiple = tab.root.paneIDs.count > 1 && model.zoomedPane(in: tab) == nil
         let chat = terminal != nil && model.isChat(machineID: ref.machineID, paneID: paneID)
+        let page = model.web(machineID: ref.machineID, paneID: paneID)
         ZStack {
             SwiftUI.Color(theme.terminal.background)
-            if chat, let terminal, let feed = model.chatFeed(machineID: ref.machineID, paneID: paneID) {
+            if let page {
+                WebPaneView(browser: model.webController(machineID: ref.machineID, paneID: paneID), page: page, machineID: ref.machineID, paneID: paneID)
+            } else if chat, let terminal, let feed = model.chatFeed(machineID: ref.machineID, paneID: paneID) {
                 // The terminal view is taken out of the window while the chat shows, because it
                 // would still catch the mouse from under the chat.
                 ChatPaneView(ref: ref, paneID: paneID, terminal: terminal, feed: feed, input: model.chatComposer(machineID: ref.machineID, paneID: paneID))
@@ -71,7 +74,7 @@ struct PaneView: View {
                     .padding(theme.metrics.panePadding)
                     .opacity(terminal == nil ? 0 : 1)
             }
-            if terminal == nil { emptyState }
+            if terminal == nil, page == nil { emptyState }
         }
         // With several panes, a thin accent line shows which one the keyboard goes to.
         .overlay(alignment: .top) {
@@ -358,11 +361,14 @@ struct TabBarView: View {
                 .fixedSize()
                 .help("Show All Panes  \(Shortcuts.zoomPane.label)")
             }
-            IconButton(symbol: "plus", help: "New Tab  \(Shortcuts.newTab.label)") { model.addTab(to: ref) }
+            IconButton(symbol: "plus", help: "New Tab") { model.showNewTabMenu(for: ref) }
             IconButton(symbol: "rectangle.split.2x1", help: "Split Right  \(Shortcuts.splitRight.label)") { model.splitFocusedPane(axis: .horizontal) }
             IconButton(symbol: "rectangle.split.1x2", help: "Split Down  \(Shortcuts.splitDown.label)") { model.splitFocusedPane(axis: .vertical) }
-            IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: "\(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat")  \(Shortcuts.toggleChat.label)") { model.toggleChat() }
-                .padding(.trailing, 8)
+            // A browser pane has no agent, so it has no chat to switch to.
+            if model.focusedBrowser == nil {
+                IconButton(symbol: model.focusedPaneIsChat ? "terminal" : "bubble.left.and.bubble.right", help: "\(model.focusedPaneIsChat ? "Show Terminal" : "Show Chat")  \(Shortcuts.toggleChat.label)") { model.toggleChat() }
+            }
+            Spacer().frame(width: 4)
         }
         .frame(height: theme.metrics.tabBarHeight)
         .background(SwiftUI.Color(theme.interface.window))

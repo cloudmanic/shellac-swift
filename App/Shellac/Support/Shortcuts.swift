@@ -20,6 +20,7 @@ enum Shortcuts {
     static let newSpace = KeyboardShortcut("n")
     static let newWorktree = KeyboardShortcut("n", modifiers: [.command, .shift])
     static let newTab = KeyboardShortcut("t")
+    static let newBrowserTab = KeyboardShortcut("t", modifiers: [.command, .shift])
     static let closeTab = KeyboardShortcut("w", modifiers: [.command, .shift])
     static let nextTab = KeyboardShortcut("]", modifiers: [.command, .shift])
     static let previousTab = KeyboardShortcut("[", modifiers: [.command, .shift])
@@ -32,6 +33,10 @@ enum Shortcuts {
     static let closeTerminal = KeyboardShortcut("w")
     static let biggerText = KeyboardShortcut("+")
     static let smallerText = KeyboardShortcut("-")
+
+    static let reloadPage = KeyboardShortcut("r")
+    static let browserToolbar = KeyboardShortcut("b", modifiers: [.command, .shift])
+    static let openLocation = KeyboardShortcut("l")
 
     static let toggleChat = KeyboardShortcut("/")
     static let chatWidth = KeyboardShortcut("f", modifiers: [.command, .shift])
