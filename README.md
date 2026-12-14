@@ -1,8 +1,15 @@
 # Shellac
 
-A native Mac app for [Herdr Core](https://github.com/herdrdev/herdr-core). It groups your
-terminals into projects, spaces, tabs and split panes. The terminals run in Herdr Core, so
-they keep running when the app is closed.
+**The finish coat for your shells.** Website and download: **[shellacapp.com](https://shellacapp.com)**
+
+A native Mac, iPhone and iPad app for [Herdr Core](https://github.com/herdrdev/herdr-core). It
+groups your terminals into projects, spaces, tabs and split panes. The terminals run in Herdr
+Core, so they keep running when the app is closed.
+
+## Sponsored by Harbor
+
+Shellac is sponsored by [Harbor](https://harbor.my). Harbor makes Shellac possible, and is the
+reason it is free and open source.
 
 ## Run it
 

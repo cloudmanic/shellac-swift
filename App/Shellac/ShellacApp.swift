@@ -155,10 +155,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut(Shortcuts.reconnect)
             Divider()
         }
-        // The app has no help book, so the Help menu holds the list of keys instead.
+        // The app has no help book, so the Help menu holds the list of keys and the website instead.
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { model.sheet = .shortcuts }
                 .keyboardShortcut(Shortcuts.shortcuts)
+            Button("Shellac Website") { NSWorkspace.shared.open(AppLinks.website) }
         }
     }
 }

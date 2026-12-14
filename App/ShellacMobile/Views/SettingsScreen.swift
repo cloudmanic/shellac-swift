@@ -53,6 +53,9 @@ struct SettingsScreen: View {
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    Link(destination: AppLinks.website) {
+                        LabeledContent("Website", value: "shellacapp.com")
+                    }
                 }
             }
             .navigationTitle("Settings")
