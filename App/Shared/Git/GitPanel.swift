@@ -250,8 +250,9 @@ final class GitPanel: ObservableObject {
     }
 
     /// Runs one action on the checkout. Only one runs at a time, because git locks the
-    /// checkout while it works. The lists are read again when it ends.
-    private func run(_ label: String, done: @escaping (GitOutcome) -> String?, _ body: @escaping @MainActor (GitRepo) async -> GitOutcome) {
+    /// checkout while it works. The lists are read again when it ends. `finished` hears true
+    /// only when the action went well and the panel still shows the same checkout.
+    private func run(_ label: String, done: @escaping (GitOutcome) -> String?, finished: (@MainActor (Bool) -> Void)? = nil, _ body: @escaping @MainActor (GitRepo) async -> GitOutcome) {
         guard busy == nil, let repo else { return }
         let asked = key
         busy = (asked, label)
@@ -270,6 +271,7 @@ final class GitPanel: ObservableObject {
                     failure = outcome.message.replacingOccurrences(of: "\r", with: "\n")
                 }
             }
+            finished?(outcome.succeeded && asked == key)
             if logLoaded { await loadLog(reset: true) }
             await loadBranches()
         }
@@ -303,10 +305,10 @@ final class GitPanel: ObservableObject {
 
     /// Brings the server's commits in with a rebase, then sends this branch's commits up. A
     /// branch the server does not have yet is only pushed, because there is nothing to pull.
-    /// The label in the branch bar names each step as it runs.
-    func sync() {
+    /// The label in the branch bar names each step as it runs. `finished` hears whether it went well.
+    func sync(finished: (@MainActor (Bool) -> Void)? = nil) {
         // A successful outcome's message is the note shown when it ends.
-        run("Pulling…", done: { $0.message }) { [weak self] repo in
+        run("Pulling…", done: { $0.message }, finished: finished) { [weak self] repo in
             guard let state = await repo.snapshot() else {
                 return GitOutcome(succeeded: false, message: "This machine is not connected.")
             }
