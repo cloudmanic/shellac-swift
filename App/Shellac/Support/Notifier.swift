@@ -58,9 +58,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(request)
     }
 
-    /// Shows how many agents are waiting on the Dock icon.
+    /// Shows how many agents are waiting on the Dock icon. The count belongs to the Agents
+    /// list, so with that list turned off there is no badge and nothing is counted.
     func updateBadge(model: AppModel) {
-        let count = model.needsYouCount
+        let count = model.settings.showAgentsInbox ? model.needsYouCount : 0
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 

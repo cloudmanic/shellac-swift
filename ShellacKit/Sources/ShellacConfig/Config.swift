@@ -122,6 +122,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// True to let the chat use the full width of its pane. False to keep it in a narrow
     /// column in the middle.
     public var chatFullWidth: Bool = false
+    /// True to show the Agents button and its count. False hides it and stops counting the
+    /// agents that wait for the person.
+    public var showAgentsInbox: Bool = true
 
     /// Default settings.
     public init() {}
@@ -140,6 +143,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         scrollbackLines = try c.decodeIfPresent(Int.self, forKey: .scrollbackLines) ?? d.scrollbackLines
         offerCrashReports = try c.decodeIfPresent(Bool.self, forKey: .offerCrashReports) ?? d.offerCrashReports
         chatFullWidth = try c.decodeIfPresent(Bool.self, forKey: .chatFullWidth) ?? d.chatFullWidth
+        showAgentsInbox = try c.decodeIfPresent(Bool.self, forKey: .showAgentsInbox) ?? d.showAgentsInbox
     }
 }
 

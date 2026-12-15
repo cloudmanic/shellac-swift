@@ -48,13 +48,15 @@ extension AppModel {
                 self.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { self.createProject($0) })
             },
             PaletteItem(title: "Add Machine…", symbol: "server.rack") { self.sheet = .addMachine },
-            PaletteItem(title: "Show Agents", symbol: "tray", shortcut: Shortcuts.agents.label) { self.inboxVisible = true },
             PaletteItem(title: "Reconnect All Machines", symbol: "arrow.clockwise", shortcut: Shortcuts.reconnect.label) { self.sessions.values.forEach { $0.forceReconnect() } },
             PaletteItem(title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: Shortcuts.shortcuts.label) { self.sheet = .shortcuts },
             PaletteItem(title: "Appearance: System", symbol: "circle.lefthalf.filled") { self.settings.themeMode = ThemeMode.system.rawValue },
             PaletteItem(title: "Appearance: Light", symbol: "sun.max") { self.settings.themeMode = ThemeMode.light.rawValue },
             PaletteItem(title: "Appearance: Dark", symbol: "moon") { self.settings.themeMode = ThemeMode.dark.rawValue },
         ]
+        if settings.showAgentsInbox {
+            items.append(PaletteItem(title: "Show Agents", symbol: "tray", shortcut: Shortcuts.agents.label) { self.inboxVisible = true })
+        }
         for project in projects {
             for entry in project.spaces {
                 for item in [entry] + entry.worktrees {

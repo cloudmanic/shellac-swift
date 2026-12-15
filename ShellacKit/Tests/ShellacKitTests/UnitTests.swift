@@ -293,6 +293,10 @@ final class UnitTests: XCTestCase {
         try Data(#"{"themeMode":"dark"}"#.utf8).write(to: root.appendingPathComponent("config/settings.json"))
         XCTAssertEqual(store.loadSettings().themeMode, "dark")
         XCTAssertEqual(store.loadSettings().terminalFontSize, 13)
+        XCTAssertTrue(store.loadSettings().showAgentsInbox)
+        settings.showAgentsInbox = false
+        store.save(settings)
+        XCTAssertFalse(store.loadSettings().showAgentsInbox)
 
         var state = LocalState()
         state.projectOrder = ["A"]

@@ -75,6 +75,13 @@ struct GeneralSettings: View {
                 Toggle("Play a sound", isOn: $model.settings.notificationSound)
             }
             Section {
+                Toggle("Show the Agents list", isOn: $model.settings.showAgentsInbox)
+            } header: {
+                Text("Agents")
+            } footer: {
+                Text("The Agents button in the toolbar lists every agent, and the Dock icon shows how many need you. Turn this off to hide both. Notifications still come.")
+            }
+            Section {
                 Toggle("Offer to send a report after a crash", isOn: $model.settings.offerCrashReports)
             } header: {
                 Text("Crash Reports")
