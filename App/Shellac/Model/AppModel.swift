@@ -121,7 +121,16 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     let config: ConfigStore
-    @Published var settings: AppSettings { didSet { config.save(settings); applyTheme() } }
+    @Published var settings: AppSettings {
+        didSet {
+            config.save(settings)
+            applyTheme()
+            if settings.showAgentsInbox != oldValue.showAgentsInbox {
+                inboxVisible = false
+                notifier.updateBadge(model: self)
+            }
+        }
+    }
     @Published private(set) var machines: [MachineConfig]
     @Published var state: LocalState { didSet { scheduleStateSave() } }
     @Published private(set) var theme: Theme = .dark

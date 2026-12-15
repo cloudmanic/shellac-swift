@@ -159,6 +159,20 @@ struct RootView: View {
 
     /// The buttons in the window's title bar.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if model.settings.showAgentsInbox { agentsButton }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                model.toggleFilePanel()
+            } label: {
+                Label("Files", systemImage: "sidebar.right")
+            }
+            .help("\(model.state.filePanelVisible ? "Hide Files" : "Show Files")  \(Shortcuts.files.label)")
+            .disabled(model.selection == nil || model.settingsShown)
+        }
+    }
+
+    /// The Agents button: how many agents wait for the person, and the list of every agent.
+    @ToolbarContentBuilder private var agentsButton: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button {
                 model.inboxVisible.toggle()
@@ -182,15 +196,6 @@ struct RootView: View {
             .popover(isPresented: $model.inboxVisible, arrowEdge: .bottom) {
                 InboxView().environmentObject(model).environment(\.theme, model.theme)
             }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                model.toggleFilePanel()
-            } label: {
-                Label("Files", systemImage: "sidebar.right")
-            }
-            .help("\(model.state.filePanelVisible ? "Hide Files" : "Show Files")  \(Shortcuts.files.label)")
-            .disabled(model.selection == nil || model.settingsShown)
         }
     }
 }

@@ -160,8 +160,10 @@ struct AppCommands: Commands {
             Button("Pull, Rebase and Push") { model.syncSelectedSpace() }
                 .keyboardShortcut(Shortcuts.sync)
                 .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
-            Button("Agents") { model.inboxVisible.toggle() }
-                .keyboardShortcut(Shortcuts.agents)
+            if model.settings.showAgentsInbox {
+                Button("Agents") { model.inboxVisible.toggle() }
+                    .keyboardShortcut(Shortcuts.agents)
+            }
             Button("Bigger Text") { model.settings.terminalFontSize = min(model.settings.terminalFontSize + 1, 28) }
                 .keyboardShortcut(Shortcuts.biggerText)
             Button("Smaller Text") { model.settings.terminalFontSize = max(model.settings.terminalFontSize - 1, 9) }
