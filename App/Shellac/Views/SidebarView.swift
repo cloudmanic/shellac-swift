@@ -214,6 +214,8 @@ struct ProjectSection: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let project: ProjectEntry
+    /// True while the sidebar search has text. Every project then shows open, so no match hides.
+    var searching = false
     @State private var hovering = false
 
     /// The edge of a space's row where the dragged item would land, if it lands beside it.
@@ -225,7 +227,7 @@ struct ProjectSection: View {
     }
 
     var body: some View {
-        let collapsed = model.state.collapsedProjects.contains(project.name)
+        let collapsed = !searching && model.state.collapsedProjects.contains(project.name)
         let drop = model.sidebarDrop?.target == .project(project.name) ? model.sidebarDrop : nil
         // A project lands above or below this whole project; a space lands under the heading.
         let draggingProject = { if case .project = model.sidebarDrag { return true }; return false }()
@@ -252,7 +254,9 @@ struct ProjectSection: View {
             .frame(height: 26)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { model.toggleCollapsed(project.name) } }
+            .onTapGesture {
+                if !searching { withAnimation(.easeOut(duration: 0.15)) { model.toggleCollapsed(project.name) } }
+            }
             .overlay(alignment: .bottom) { if drop != nil, !draggingProject { LandingLine() } }
             .sidebarItem(.project(project.name), model: model)
             .contextMenu {
@@ -479,9 +483,6 @@ struct MachineStrip: View {
             model.sheet = .newSpace(project: nil)
         }
         .disabled(!connected)
-        Button("New Project…") {
-            model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
-        }
         Divider()
         if case .waiting(.coreMissing, _) = phase {
             Button("Install Herdr Core") { install(machine, updating: false) }
@@ -542,19 +543,81 @@ struct MachineStrip: View {
     }
 }
 
+/// The line at the top of the sidebar: a box that narrows the list to the projects and spaces
+/// whose names match, and a plus button that makes a new project.
+struct SidebarSearchBar: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    @Binding var text: String
+    /// Runs when Return is pressed in the box.
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                TextField("Search", text: $text)
+                    .textFieldStyle(.plain)
+                    .onSubmit(onSubmit)
+                    .onKeyPress(.escape) {
+                        // The first press empties the box. The next one gives the keys back to the terminal.
+                        if text.isEmpty { model.focusCurrentPane() } else { text = "" }
+                        return .handled
+                    }
+                if !text.isEmpty {
+                    Button { text = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear")
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Search projects and spaces")
+            IconButton(symbol: "plus", help: "New Project", size: 28) {
+                model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+    }
+}
+
 /// The left side of the window: projects, spaces, worktrees, unsorted terminals and machines.
 struct SidebarView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
+    @State private var search = ""
 
     var body: some View {
+        let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        let shown = ProjectTree.filter(model.projects, query: search)
         VStack(spacing: 0) {
+            SidebarSearchBar(text: $search) {
+                // Return opens the top space in the list and puts the sidebar back as it was.
+                guard let first = shown.first?.spaces.first else { return }
+                model.select(first.ref)
+                search = ""
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(model.projects) { project in
-                        ProjectSection(project: project)
+                    ForEach(shown) { project in
+                        ProjectSection(project: project, searching: searching)
                     }
-                    UnsortedSection()
+                    if searching, shown.isEmpty {
+                        Text("No projects or spaces match.")
+                            .font(.system(size: theme.metrics.uiFontSize - 1))
+                            .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                            .padding(.leading, 8)
+                            .frame(height: 26)
+                    }
+                    // Terminals outside a space are neither projects nor spaces, so a search hides them.
+                    if !searching { UnsortedSection() }
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 8)

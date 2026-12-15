@@ -77,6 +77,25 @@ public enum ProjectTree {
             ProjectEntry(name: name, spaces: byProject[name]!.sorted { $0.space.sortKey < $1.space.sortKey })
         }
     }
+
+    /// The part of the tree whose names hold `query`, ignoring case. A project whose name
+    /// matches keeps all its spaces. A space whose name matches keeps all its worktrees; a
+    /// space that does not match stays only to hold the worktrees that do.
+    public static func filter(_ projects: [ProjectEntry], query: String) -> [ProjectEntry] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return projects }
+        func matches(_ name: String) -> Bool { name.localizedCaseInsensitiveContains(query) }
+        return projects.compactMap { project in
+            if matches(project.name) { return project }
+            let spaces = project.spaces.compactMap { entry -> SpaceEntry? in
+                if matches(entry.space.name) { return entry }
+                var kept = entry
+                kept.worktrees = entry.worktrees.filter { matches($0.space.name) }
+                return kept.worktrees.isEmpty ? nil : kept
+            }
+            return spaces.isEmpty ? nil : ProjectEntry(name: project.name, spaces: spaces)
+        }
+    }
 }
 
 /// The numbers behind the person's own order in the sidebar.

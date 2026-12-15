@@ -232,6 +232,28 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(tree[1].spaces[1].machineName, "cascade")
     }
 
+    /// The sidebar search keeps a whole project when its name matches, and otherwise only the
+    /// spaces and worktrees that match.
+    func testProjectTreeFilter() {
+        let web = Space(id: "web", name: "Web", project: "Harbor", cwd: "/w")
+        let wt = Space(id: "wt", name: "fix-bug", project: "Harbor", cwd: "/wt", parentID: "web")
+        let other = Space(id: "wt2", name: "add-login", project: "Harbor", cwd: "/wt2", parentID: "web")
+        let mobile = Space(id: "mob", name: "Mobile", project: "Harbor", cwd: "/m")
+        let site = Space(id: "s", name: "Site", project: "Skyclerk", cwd: "/s")
+        let tree = ProjectTree.build(machines: [("m", "M", [web, wt, other, mobile, site])], order: [])
+
+        XCTAssertEqual(ProjectTree.filter(tree, query: "  "), tree)
+        XCTAssertEqual(ProjectTree.filter(tree, query: "harb").first?.spaces.count, 2)
+        let bySpace = ProjectTree.filter(tree, query: "MOB")
+        XCTAssertEqual(bySpace.map(\.name), ["Harbor"])
+        XCTAssertEqual(bySpace.first?.spaces.map(\.space.name), ["Mobile"])
+        let byWorktree = ProjectTree.filter(tree, query: "bug")
+        XCTAssertEqual(byWorktree.first?.spaces.map(\.space.name), ["Web"])
+        XCTAssertEqual(byWorktree.first?.spaces.first?.worktrees.map(\.space.name), ["fix-bug"])
+        XCTAssertEqual(ProjectTree.filter(tree, query: "web").first?.spaces.first?.worktrees.count, 2)
+        XCTAssertTrue(ProjectTree.filter(tree, query: "nothing").isEmpty)
+    }
+
     /// Branch names become safe folder names, and unsafe branch names are refused.
     func testWorktreeNames() {
         XCTAssertEqual(WorktreeService.slug("feature/add login"), "feature-add-login")
