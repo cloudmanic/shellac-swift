@@ -479,9 +479,6 @@ struct MachineStrip: View {
             model.sheet = .newSpace(project: nil)
         }
         .disabled(!connected)
-        Button("New Project…") {
-            model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
-        }
         Divider()
         if case .waiting(.coreMissing, _) = phase {
             Button("Install Herdr Core") { install(machine, updating: false) }
