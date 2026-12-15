@@ -775,22 +775,52 @@ final class AppModel: ObservableObject {
 
     /// Opens the changes in the panel and pulls with a rebase, then pushes, in the front
     /// space's checkout. The panel is pointed at the space first, because while it is hidden
-    /// it can still point at the space that was in front before.
+    /// it can still point at the space that was in front before. When it goes well the panel
+    /// goes back to how it was; when it fails the panel stays open to show what git said.
     func syncSelectedSpace() {
         guard let ref = selection, let space = space(ref), !space.cwd.isEmpty else { return }
+        let wasVisible = state.filePanelVisible
+        let wasMode = state.filePanelMode
         showPanel(.changes)
         gitPanel.point(session: session(ref.machineID), machineID: ref.machineID, folder: space.cwd)
-        gitPanel.sync()
+        gitPanel.sync { [weak self] succeeded in
+            guard succeeded else { return }
+            self?.restorePanel(after: ref, visible: wasVisible, mode: wasMode)
+        }
+    }
+
+    /// Puts the panel back the way it was before a sync, after a short wait so the person can
+    /// read the note that it went well. It is left alone if the person moved to another space
+    /// or started to use the panel in the meantime.
+    private func restorePanel(after ref: SpaceRef, visible: Bool, mode: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard selection == ref, state.filePanelVisible, panelMode == .changes,
+                  gitPanel.route.isEmpty, gitPanel.failure == nil, gitPanel.working == nil,
+                  !gitPanel.messageHasKeyboard else { return }
+            if visible {
+                state.filePanelMode = mode
+            } else {
+                hideFilePanel()
+            }
+        }
     }
 
     /// Shows or hides the file panel.
     func toggleFilePanel() {
-        state.filePanelVisible.toggle()
-        if !state.filePanelVisible {
-            files.fullScreen = false
-            gitPanel.large = false
-            focusCurrentPane()
+        if state.filePanelVisible {
+            hideFilePanel()
+        } else {
+            state.filePanelVisible = true
         }
+    }
+
+    /// Hides the file panel and gives the keyboard back to the pane.
+    private func hideFilePanel() {
+        state.filePanelVisible = false
+        files.fullScreen = false
+        gitPanel.large = false
+        focusCurrentPane()
     }
 
     /// Shows the file panel's list and puts the keyboard in its search box.
