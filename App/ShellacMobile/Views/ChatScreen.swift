@@ -7,7 +7,6 @@
 //
 
 import ShellacKit
-import PhotosUI
 import SwiftUI
 
 /// The chat view of one pane: the agent's conversation as messages, with a box to answer in.
@@ -25,7 +24,6 @@ struct ChatScreen: View {
     @ObservedObject var input: ChatComposer
     @State private var pending: [PendingMessage] = []
     @State private var sendError: String?
-    @State private var picked: [PhotosPickerItem] = []
     /// The width of the pane, which decides the margins of the conversation.
     @State private var width: CGFloat = 390
     /// This view's name at the conversation reader, which reads while any view shows it.
@@ -45,7 +43,16 @@ struct ChatScreen: View {
                 ChatStream(items: feed.items, pending: pending, loading: feed.phase == .loading, working: terminal.agentState == .working)
                     .scrollDismissesKeyboard(.interactively)
                 if terminal.agentState == .blocked { blockedBanner }
-                composer
+                MessageBox(input: input, composing: $composing, error: $sendError, working: terminal.agentState == .working, send: send) {
+                    model.interruptAgent(machineID: machineID, paneID: paneID)
+                } footer: {
+                    if feed.status.modelName != nil || feed.status.branch != nil || composing {
+                        ChatFooter(status: feed.status, run: { run(command: $0) }) {
+                            if composing { HideKeyboardButton(composing: $composing) }
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                }
             }
         }
         .background(SwiftUI.Color(theme.interface.content))
@@ -70,7 +77,6 @@ struct ChatScreen: View {
         }
         .onChange(of: terminal.agentState) { _, state in feed.interval = state == .working ? 0.5 : 1.0 }
         .onChange(of: feed.items.count) { _, _ in settlePending() }
-        .onChange(of: picked) { _, items in Task { await attach(items) } }
         .onDisappear {
             feed.stop(for: watcher)
             VolumeKeys.shared.release(watcher)
@@ -122,108 +128,6 @@ struct ChatScreen: View {
         .padding(.bottom, 6)
     }
 
-    /// The box the person types in: one rounded shape that holds the waiting pictures, the
-    /// button that adds a picture, the text and the send button.
-    private var composer: some View {
-        let ready = !input.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !input.attachments.isEmpty
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return VStack(alignment: .leading, spacing: chat.u(0.3)) {
-            if input.isOpen { SlashMenu(composer: input, pick: accept) }
-            if let sendError {
-                Label(sendError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: chat.smallSize))
-                    .foregroundStyle(SwiftUI.Color(theme.status.error))
-                    .padding(.leading, 4)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                if !input.attachments.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(input.attachments) { attachment in attachmentChip(attachment) }
-                        }
-                        .padding([.top, .horizontal], 12)
-                        .padding(.bottom, 2)
-                    }
-                }
-                HStack(alignment: .bottom, spacing: 0) {
-                    PhotosPicker(selection: $picked, maxSelectionCount: 4, matching: .images) {
-                        Image(systemName: "plus")
-                            .font(.system(size: chat.u(1.1), weight: .medium))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                    .accessibilityLabel("Add a Picture")
-                    MessageField(text: $input.draft, focused: $composing, placeholder: "Message Claude Code", size: chat.b, theme: theme,
-                                 literal: input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach)
-                        .padding(.vertical, max(4, (44 - chat.lineHeight) / 2))
-                    SendButton(ready: ready, working: terminal.agentState == .working, send: send) {
-                        model.interruptAgent(machineID: machineID, paneID: paneID)
-                    }
-                }
-            }
-            .background(SwiftUI.Color(theme.interface.elevated), in: shape)
-            .overlay(shape.strokeBorder(SwiftUI.Color(theme.interface.border), lineWidth: 0.5))
-            if feed.status.modelName != nil || feed.status.branch != nil || composing {
-                ChatFooter(status: feed.status, run: { run(command: $0) }) {
-                    // The keyboard covers half of the conversation, and a phone's keyboard has
-                    // no key that puts it away.
-                    if composing {
-                        Button { composing = false } label: {
-                            Image(systemName: "keyboard.chevron.compact.down")
-                                .font(.system(size: chat.u(0.95)))
-                                .frame(width: 40, height: 30)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Hide Keyboard")
-                    }
-                }
-                .padding(.horizontal, 12)
-            }
-        }
-        .frame(maxWidth: chat.column)
-        .padding(.horizontal, chat.compact ? 12 : chat.margin)
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity)
-        .background(SwiftUI.Color(theme.interface.content))
-    }
-
-    /// One waiting picture, with a button to take it out again.
-    private func attachmentChip(_ attachment: ChatAttachment) -> some View {
-        Image(uiImage: attachment.image)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(SwiftUI.Color(theme.interface.border), lineWidth: 0.5))
-            .overlay(alignment: .topTrailing) {
-                Button { input.attachments.removeAll { $0.id == attachment.id } } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.6))
-                }
-                .offset(x: 7, y: -7)
-                .accessibilityLabel("Remove Picture")
-            }
-    }
-
-    /// Puts the pictures the person picked into the box.
-    private func attach(_ items: [PhotosPickerItem]) async {
-        guard !items.isEmpty else { return }
-        var refused = 0
-        for item in items {
-            if let data = try? await item.loadTransferable(type: Data.self), let made = ChatAttachment.make(data: data) {
-                input.attachments.append(made)
-            } else {
-                refused += 1
-            }
-        }
-        sendError = refused == 0 ? nil : "A picture could not be read."
-        picked = []
-    }
-
     /// Shows an older (`-1`) or newer (`1`) message the person sent, as the Up and Down
     /// arrows do in the agent's own terminal. With the command list open it moves the mark.
     private func recall(_ by: Int) {
@@ -238,13 +142,6 @@ struct ChatScreen: View {
             }
         })
         if input.recall(by, overDraft: true) { UISelectionFeedbackGenerator().selectionChanged() }
-    }
-
-    /// Adds pictures pasted from the clipboard to the message.
-    private func attach(_ pictures: [UIImage]) {
-        let made = pictures.compactMap { ChatAttachment.make(image: $0) }
-        input.attachments.append(contentsOf: made)
-        sendError = made.count == pictures.count ? nil : "A picture could not be read."
     }
 
     /// Shown when the terminal does not run an agent this view can read.
@@ -316,21 +213,8 @@ struct ChatScreen: View {
     }
 
     /// An error in words for the person.
-    private static func reason(_ error: Error) -> String {
+    static func reason(_ error: Error) -> String {
         (error as? RPCError)?.message ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
-    }
-
-    /// Takes a row of the command list. A row that needs nothing more is sent. Other rows are
-    /// put in the box for the person to finish. A name that was already typed in full is sent
-    /// as it is.
-    private func accept(_ row: ChatComposer.Suggestion) {
-        let whole = row.fill.trimmingCharacters(in: .whitespaces)
-        if row.runs || input.draft == whole {
-            input.draft = whole
-            send()
-        } else {
-            input.draft = row.fill
-        }
     }
 
     /// How many messages from the person the conversation shows. A message with pictures
