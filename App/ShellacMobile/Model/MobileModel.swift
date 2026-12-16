@@ -761,6 +761,15 @@ final class MobileModel: ObservableObject {
         selection = SpaceRef(machineID: machineID, spaceID: space.id)
     }
 
+    /// Shows or hides a project's spaces in the list. The choice is this device's own.
+    func toggleCollapsed(_ project: String) {
+        if state.collapsedProjects.contains(project) {
+            state.collapsedProjects.removeAll { $0 == project }
+        } else {
+            state.collapsedProjects.append(project)
+        }
+    }
+
     /// Renames a space.
     func renameSpace(_ ref: SpaceRef, to name: String) {
         stores[ref.machineID]?.mutate { $0.updateSpace(ref.spaceID) { $0.name = name } }

@@ -166,6 +166,8 @@ extension Theme {
 enum ChatTesting {
     /// Tool rows start open, so a test can take a picture of what is inside them.
     static var openTools = false
+    /// Posted with a string, to put that text in the search box of the spaces list.
+    static let spacesSearch = Notification.Name("ChatTesting.spacesSearch")
 }
 
 /// Puts text on the clipboard.
