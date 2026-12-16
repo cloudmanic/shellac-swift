@@ -59,8 +59,9 @@ struct FilePanelView: View {
         .onDisappear { panel.searchHasKeyboard = false }
     }
 
-    /// The top line of the panel: the switch between its views where the space is in a
-    /// git checkout, and the name of the folder the tree shows.
+    /// The top line of the panel: the switch between its views where the space is in a git
+    /// checkout, or else the panel's name. The window's toolbar has the button that hides
+    /// the panel, so the panel has none of its own.
     private var header: some View {
         HStack(spacing: 6) {
             if git.isRepo {
@@ -70,29 +71,20 @@ struct FilePanelView: View {
                     .font(.system(size: theme.metrics.uiFontSize, weight: .semibold))
                     .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
                     .padding(.leading, 4)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 8)
-            if model.panelMode == .files {
-                Text(panel.root.map { ($0 as NSString).lastPathComponent } ?? "")
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
-                    .help(panel.root ?? "")
-            }
-            IconButton(symbol: "sidebar.right", help: "Hide the Panel  \(Shortcuts.files.label)") { model.toggleFilePanel() }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
+        .padding(.horizontal, 8)
         .frame(height: theme.metrics.tabBarHeight)
     }
 
-    /// The box that finds a file by name.
+    /// The box that finds a file by name. It names the folder the tree shows.
     private var searchBox: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
-            TextField("Find a file", text: $panel.query)
+            TextField(panel.root.map { "Find a file in \(($0 as NSString).lastPathComponent)" } ?? "Find a file", text: $panel.query)
                 .textFieldStyle(.plain)
                 .focused($searching)
                 .onSubmit { panel.openMarkedResult() }
@@ -115,6 +107,7 @@ struct FilePanelView: View {
         .padding(.horizontal, 8)
         .frame(height: 28)
         .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
+        .help(panel.root ?? "")
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }

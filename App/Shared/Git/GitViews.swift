@@ -35,6 +35,8 @@ struct GitPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        // A narrow panel shortens the branch name beside the pill, never the pill's word.
+        .fixedSize()
         .help(help)
         .accessibilityLabel(help)
     }
@@ -77,6 +79,8 @@ struct GitBranchBar: View {
                         .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
                         .lineLimit(1)
                 }
+                // A few letters of the branch stay in view however narrow the panel is.
+                .frame(minWidth: 44, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
                 if let working = git.working {
@@ -90,11 +94,12 @@ struct GitBranchBar: View {
                     if snapshot.remote != nil {
                         GitPill(symbol: "arrow.down", label: snapshot.behind > 0 ? "\(snapshot.behind)" : nil, strong: snapshot.behind > 0, help: "Pull") { git.pull() }
                             .disabled(snapshot.upstream == nil)
-                        GitPill(
-                            symbol: "arrow.up", label: snapshot.upstream == nil ? "Publish" : snapshot.ahead > 0 ? "\(snapshot.ahead)" : nil,
-                            strong: snapshot.upstream == nil || snapshot.ahead > 0, help: snapshot.upstream == nil ? "Push This Branch to the Server" : "Push"
-                        ) { git.push() }
-                            .disabled(snapshot.upstream != nil && snapshot.ahead == 0)
+                        // The push button drops its word when the panel is too narrow for it.
+                        ViewThatFits(in: .horizontal) {
+                            pushPill(snapshot, named: true)
+                            pushPill(snapshot, named: false)
+                        }
+                        .layoutPriority(1)
                     }
                     more(snapshot)
                 }
@@ -112,6 +117,17 @@ struct GitBranchBar: View {
                 Text("The commits of this branch are made again on top of \(rebaseTarget ?? ""). Work that is not committed is kept.")
             }
         }
+    }
+
+    /// The button that pushes the branch. It shows "Publish" for a branch the server does not
+    /// have yet, or the count of commits to push.
+    private func pushPill(_ snapshot: GitSnapshot, named: Bool) -> some View {
+        let label = snapshot.upstream == nil ? "Publish" : snapshot.ahead > 0 ? "\(snapshot.ahead)" : nil
+        return GitPill(
+            symbol: "arrow.up", label: named ? label : nil,
+            strong: snapshot.upstream == nil || snapshot.ahead > 0, help: snapshot.upstream == nil ? "Push This Branch to the Server" : "Push"
+        ) { git.push() }
+            .disabled(snapshot.upstream != nil && snapshot.ahead == 0)
     }
 
     /// One short line on where the branch stands.
