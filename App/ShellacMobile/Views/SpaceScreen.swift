@@ -408,9 +408,12 @@ struct PaneView: View {
                         input: model.chatComposer(machineID: machineID, paneID: paneID)
                     )
                 } else {
+                    // The terminal runs into the room the screen keeps at its bottom edge. Its
+                    // host keeps a small margin there instead.
                     TerminalSurface(controller: model.paneTerminal(machineID: machineID, paneID: paneID))
                         .padding(.horizontal, theme.metrics.panePadding)
                         .background(SwiftUI.Color(theme.terminal.background))
+                        .ignoresSafeArea(.container, edges: .bottom)
                 }
             } else {
                 empty
