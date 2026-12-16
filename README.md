@@ -51,7 +51,8 @@ The first time, the app adds the key to the machine. The Mac app signs in with t
 account's password, uses it for that one sign-in, and does not keep it.
 
 The machine list is shared through iCloud too: a machine added, changed or removed on one
-device is the same on the others.
+device is the same on the others. So are the order of the projects and the projects that
+have no spaces yet.
 
 For a test run of a debug build, `SHELLAC_CLOUD_FILE` names a file that stands in for
 iCloud, and `SHELLAC_KEY_FILE` names a file that holds the key. A run with

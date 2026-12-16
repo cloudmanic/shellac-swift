@@ -148,7 +148,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
 }
 
 /// What this device remembers about the window: which space and tab are in front, the
-/// project order, what is collapsed. It is personal to the device, so it is not in Core.
+/// project order, what is collapsed. It is not in Core. The project order and the projects
+/// with no spaces are also shared with the person's other devices through iCloud.
 public struct LocalState: Codable, Equatable, Sendable {
     public var selectedMachineID: String?
     public var selectedSpaceID: String?

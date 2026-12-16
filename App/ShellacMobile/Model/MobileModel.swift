@@ -114,8 +114,8 @@ final class MobileModel: ObservableObject {
     /// The one-time work to let the app's key into a machine, for the machines where it runs
     /// or ran in this session.
     @Published private(set) var setups: [String: MachineSetup] = [:]
-    /// The machine list the person's devices share, or nil when this run does not share.
-    private var cloud: MachineCloudStore?
+    /// What the person's devices share, or nil when this run does not share.
+    private var cloud: CloudStore?
     /// True when the device has had no network for more than a moment.
     @Published private(set) var offline = false
     /// The machines whose line dropped more than a moment ago and that the app tries to get back.
@@ -168,9 +168,10 @@ final class MobileModel: ObservableObject {
 
     /// Connects every machine and starts listening for network changes.
     func start() {
-        cloud = MachineCloudStore()
-        cloud?.onChange = { [weak self] in self?.syncMachines() }
+        cloud = CloudStore()
+        cloud?.onChange = { [weak self] in self?.syncMachines(); self?.syncProjects() }
         syncMachines()
+        syncProjects()
         for machine in machines where sessions[machine.id] == nil { connect(machine) }
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let signature = "\(path.status)-\(path.availableInterfaces.map(\.name).joined(separator: ","))"
@@ -252,6 +253,7 @@ final class MobileModel: ObservableObject {
         leftAt = nil
         // After a long time away the lines are dead but may not have noticed, so all are redialed.
         syncMachines()
+        syncProjects()
         checkConnections(force: away > 20)
         terminals.values.forEach { $0.resume() }
         Task { await refreshGit() }
@@ -1029,11 +1031,26 @@ final class MobileModel: ObservableObject {
     func syncMachines() {
         guard let cloud else { return }
         let ledger = (try? Data(contentsOf: ledgerURL)).flatMap { try? JSONDecoder().decode(MachineCloud.self, from: $0) } ?? MachineCloud()
-        let theirs = cloud.read()
+        let theirs = cloud.readMachines()
         let result = MachineSync.merge(local: machines, ledger: ledger, cloud: theirs, now: Date().timeIntervalSince1970)
         apply(result.machines)
         if let data = try? JSONEncoder().encode(result.cloud) { try? data.write(to: ledgerURL, options: .atomic) }
         if result.cloud != theirs { cloud.write(result.cloud) }
+    }
+
+    /// Brings the project order and the projects with no spaces yet in line with the
+    /// person's other devices: their changes are taken over, and this device's are sent.
+    func syncProjects() {
+        guard let cloud else { return }
+        let ledger = config.paths.cache.appendingPathComponent("project-sync.json")
+        let result = cloud.syncProjects(order: state.projectOrder, empty: state.emptyProjects, ledger: ledger)
+        guard result.order != state.projectOrder || result.empty != state.emptyProjects else { return }
+        var next = state
+        next.projectOrder = result.order
+        next.emptyProjects = result.empty
+        state = next
+        // Saved now, because lists on disk that differ from the ledger read as a change made here.
+        config.save(state)
     }
 
     /// Makes the machine list what a merge decided, and connects, reconnects and
@@ -1122,6 +1139,7 @@ final class MobileModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.config.save(self.state)
+            self.syncProjects()
         }
         stateSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
@@ -1131,6 +1149,7 @@ final class MobileModel: ObservableObject {
     func flush() async {
         stateSave?.cancel()
         config.save(state)
+        syncProjects()
         for store in stores.values { await store.flush() }
     }
 }
