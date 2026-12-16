@@ -169,8 +169,8 @@ final class AppModel: ObservableObject {
     private var triedMacSSH: Set<String> = []
     /// How many times in a row the app's own SSH code did not reach each machine.
     private var misses: [String: Int] = [:]
-    /// The machine list the person's devices share, or nil when this run does not share.
-    private var cloud: MachineCloudStore?
+    /// What the person's devices share, or nil when this run does not share.
+    private var cloud: CloudStore?
     /// The machine the next New Space sheet starts on, when the person chose one first.
     var newSpaceMachine: String?
     /// The tab the settings page shows.
@@ -219,9 +219,10 @@ final class AppModel: ObservableObject {
     func start() {
         cores.login = { [weak self] in self?.login(for: $0) }
         cores.hostKeys = hostKeys
-        cloud = MachineCloudStore()
-        cloud?.onChange = { [weak self] in self?.syncMachines() }
+        cloud = CloudStore()
+        cloud?.onChange = { [weak self] in self?.syncMachines(); self?.syncProjects() }
         syncMachines()
+        syncProjects()
         for machine in machines where sessions[machine.id] == nil { connect(machine) }
 
         // After sleep every line is dead but may not have noticed, so all are redialed at once.
@@ -1643,7 +1644,7 @@ final class AppModel: ObservableObject {
 
     /// How sharing stands, for checks: the machines in the shared list and the keys this Mac holds.
     var sharingSummary: String {
-        let shared = cloud.map { store in store.read().records.values.filter { !$0.removed }.map(\.machine.name).sorted().joined(separator: ",") }
+        let shared = cloud.map { store in store.readMachines().records.values.filter { !$0.removed }.map(\.machine.name).sorted().joined(separator: ",") }
         return "shared=\(shared ?? "off") keys=\(AppKeys.all(paths: config.paths).count)"
     }
 
@@ -1651,13 +1652,28 @@ final class AppModel: ObservableObject {
     /// or removed on another device are taken over, and this Mac's changes are sent.
     func syncMachines() {
         guard let cloud else { return }
-        let theirs = cloud.read()
+        let theirs = cloud.readMachines()
         let result = MachineSync.merge(local: machines, ledger: loadLedger(), cloud: theirs, now: Date().timeIntervalSince1970, isSelf: isThisMac)
         apply(result.machines)
         if let data = try? JSONEncoder().encode(result.cloud) { try? data.write(to: ledgerURL, options: .atomic) }
         if result.cloud != theirs { cloud.write(result.cloud) }
         let mine = result.cloud.records.values.filter { !$0.removed && isThisMac($0.machine) }.map(\.machine).min { $0.id < $1.id }
         if sharedSelf != mine { sharedSelf = mine }
+    }
+
+    /// Brings the project order and the projects with no spaces yet in line with the
+    /// person's other devices: their changes are taken over, and this Mac's are sent.
+    func syncProjects() {
+        guard let cloud else { return }
+        let ledger = config.paths.cache.appendingPathComponent("project-sync.json")
+        let result = cloud.syncProjects(order: state.projectOrder, empty: state.emptyProjects, ledger: ledger)
+        guard result.order != state.projectOrder || result.empty != state.emptyProjects else { return }
+        var next = state
+        next.projectOrder = result.order
+        next.emptyProjects = result.empty
+        state = next
+        // Saved now, because lists on disk that differ from the ledger read as a change made here.
+        config.save(state)
     }
 
     /// Makes the machine list what a merge decided, and connects, reconnects and
@@ -1874,6 +1890,7 @@ final class AppModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.config.save(self.state)
+            self.syncProjects()
         }
         stateSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
@@ -1883,6 +1900,7 @@ final class AppModel: ObservableObject {
     func flush() async {
         stateSave?.cancel()
         config.save(state)
+        syncProjects()
         for store in stores.values { await store.flush() }
     }
 }
