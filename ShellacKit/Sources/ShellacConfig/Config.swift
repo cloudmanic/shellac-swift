@@ -125,6 +125,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// True to show the Agents button and its count. False hides it and stops counting the
     /// agents that wait for the person.
     public var showAgentsInbox: Bool = true
+    /// True to show the chat's message box under a terminal on iPhone and iPad. False leaves
+    /// the terminal alone, to type in it.
+    public var terminalMessageBox: Bool = true
 
     /// Default settings.
     public init() {}
@@ -144,6 +147,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         offerCrashReports = try c.decodeIfPresent(Bool.self, forKey: .offerCrashReports) ?? d.offerCrashReports
         chatFullWidth = try c.decodeIfPresent(Bool.self, forKey: .chatFullWidth) ?? d.chatFullWidth
         showAgentsInbox = try c.decodeIfPresent(Bool.self, forKey: .showAgentsInbox) ?? d.showAgentsInbox
+        terminalMessageBox = try c.decodeIfPresent(Bool.self, forKey: .terminalMessageBox) ?? d.terminalMessageBox
     }
 }
 
@@ -161,9 +165,6 @@ public struct LocalState: Codable, Equatable, Sendable {
     /// Projects that have no spaces yet and so exist only here.
     public var emptyProjects: [String] = []
     public var collapsedProjects: [String] = []
-    /// The panes that show the chat's message box under their terminal, keyed by
-    /// `machineID/paneID`. It is how this device types, so it is not in the layout.
-    public var messageBoxPanes: [String] = []
     public var sidebarWidth: Double = 250
     /// The last agent turn the person has seen per terminal, keyed by `machineID/address`.
     public var seenTurns: [String: Int] = [:]
@@ -188,7 +189,6 @@ public struct LocalState: Codable, Equatable, Sendable {
         projectOrder = try c.decodeIfPresent([String].self, forKey: .projectOrder) ?? []
         emptyProjects = try c.decodeIfPresent([String].self, forKey: .emptyProjects) ?? []
         collapsedProjects = try c.decodeIfPresent([String].self, forKey: .collapsedProjects) ?? []
-        messageBoxPanes = try c.decodeIfPresent([String].self, forKey: .messageBoxPanes) ?? []
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 250
         seenTurns = try c.decodeIfPresent([String: Int].self, forKey: .seenTurns) ?? [:]
         lastCrashCheck = try c.decodeIfPresent(Double.self, forKey: .lastCrashCheck)

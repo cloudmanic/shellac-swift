@@ -297,6 +297,10 @@ final class UnitTests: XCTestCase {
         settings.showAgentsInbox = false
         store.save(settings)
         XCTAssertFalse(store.loadSettings().showAgentsInbox)
+        XCTAssertTrue(store.loadSettings().terminalMessageBox)
+        settings.terminalMessageBox = false
+        store.save(settings)
+        XCTAssertFalse(store.loadSettings().terminalMessageBox)
 
         var state = LocalState()
         state.projectOrder = ["A"]

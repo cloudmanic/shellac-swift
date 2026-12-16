@@ -572,7 +572,6 @@ final class MobileModel: ObservableObject {
                 terminals[key] = nil
                 chatFeeds[key] = nil
                 chatComposers[key] = nil
-                if state.messageBoxPanes.contains(key) { state.messageBoxPanes.removeAll { $0 == key } }
             }
         }
         syncWebControllers(machineID: machineID)
@@ -676,38 +675,6 @@ final class MobileModel: ObservableObject {
     func setChat(_ on: Bool, machineID: String, paneID: String) {
         guard isChat(machineID: machineID, paneID: paneID) != on else { return }
         stores[machineID]?.mutate { $0.setChat(pane: paneID, to: on) }
-    }
-
-    /// The ways a pane with a terminal can show, in the order the chat button goes through them.
-    enum PaneMode: CaseIterable {
-        case terminal
-        /// The terminal with the chat's message box under it.
-        case messageBox
-        case chat
-    }
-
-    /// How a pane shows now. The chat view is saved in the layout and comes first; the
-    /// message box is this device's own choice.
-    func paneMode(machineID: String, paneID: String) -> PaneMode {
-        if isChat(machineID: machineID, paneID: paneID) { return .chat }
-        return state.messageBoxPanes.contains("\(machineID)/\(paneID)") ? .messageBox : .terminal
-    }
-
-    /// Shows a pane the given way.
-    func setPaneMode(_ mode: PaneMode, machineID: String, paneID: String) {
-        let key = "\(machineID)/\(paneID)"
-        let boxed = state.messageBoxPanes.contains(key)
-        if mode == .messageBox, !boxed { state.messageBoxPanes.append(key) }
-        if mode != .messageBox, boxed { state.messageBoxPanes.removeAll { $0 == key } }
-        setChat(mode == .chat, machineID: machineID, paneID: paneID)
-    }
-
-    /// Shows a pane the next way: the terminal, then the terminal with the message box, then
-    /// the chat, then the terminal again.
-    func nextPaneMode(machineID: String, paneID: String) {
-        let all = PaneMode.allCases
-        let now = all.firstIndex(of: paneMode(machineID: machineID, paneID: paneID)) ?? 0
-        setPaneMode(all[(now + 1) % all.count], machineID: machineID, paneID: paneID)
     }
 
     /// The process id of the Claude Code that runs in a terminal, or nil when something else runs there.
