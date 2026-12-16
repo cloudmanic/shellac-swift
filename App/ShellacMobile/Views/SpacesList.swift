@@ -17,6 +17,9 @@ struct SpacesList: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.spaceChrome) private var chrome
     @Environment(\.listBesideSpace) private var listBesideSpace
+    /// The text in the search box. The list shows only what matches it.
+    @State private var search = ""
+    @FocusState private var searchHasKeyboard: Bool
 
     var body: some View {
         Group {
@@ -66,9 +69,18 @@ struct SpacesList: View {
         UIDevice.current.userInterfaceIdiom == .phone && listBesideSpace && !model.machines.isEmpty
     }
 
+    /// True while the search box has text. Every project then shows open, so no match hides.
+    private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
     /// The projects, with the machines that cannot be reached listed first.
     private var list: some View {
-        List(selection: Binding(get: { model.selection }, set: { model.selection = $0 })) {
+        let shown = ProjectTree.filter(model.projects, query: search)
+        return List(selection: Binding(get: { model.selection }, set: { model.selection = $0 })) {
+            Section {
+                searchBox(shown)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(SwiftUI.Color.clear)
+            }
             let troubled = model.troubledMachines
             if !troubled.isEmpty {
                 Section {
@@ -78,21 +90,24 @@ struct SpacesList: View {
                     }
                 }
             }
-            ForEach(model.projects) { project in
+            ForEach(shown) { project in
+                let collapsed = !searching && model.state.collapsedProjects.contains(project.name)
                 Section {
-                    ForEach(project.spaces) { entry in
-                        row(entry, nested: false)
-                        ForEach(entry.worktrees) { row($0, nested: true) }
+                    if !collapsed {
+                        ForEach(project.spaces) { entry in
+                            row(entry, nested: false)
+                            ForEach(entry.worktrees) { row($0, nested: true) }
+                        }
                     }
                 } header: {
-                    HStack {
-                        Text(project.name)
-                        Spacer()
-                        Button { model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name) } label: {
-                            Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
-                        }
-                        .accessibilityLabel("New space in \(project.name)")
-                    }
+                    ProjectHeader(project: project, collapsed: collapsed, searching: searching)
+                }
+            }
+            if searching, shown.isEmpty {
+                Section {
+                    Text("No projects or spaces match.")
+                        .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                        .listRowBackground(SwiftUI.Color.clear)
                 }
             }
             if model.projects.isEmpty {
@@ -107,6 +122,7 @@ struct SpacesList: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .safeAreaInset(edge: .top, spacing: 0) {
             if titleInList {
                 // Sized and placed like an iPhone's large title.
@@ -120,9 +136,42 @@ struct SpacesList: View {
                     .background(SwiftUI.Color(theme.interface.sidebar))
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: ChatTesting.spacesSearch)) { search = $0.object as? String ?? "" }
         // The row of the space that shows is already marked, so the keyboard's ring is not drawn too.
         .focusEffectDisabled()
         .refreshable { await model.refreshGit() }
+    }
+
+    /// The box that finds a project or a space by name, at the top of the list. Search on the
+    /// keyboard opens the first space that matches.
+    private func searchBox(_ shown: [ProjectEntry]) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+            TextField("Find a project or space", text: $search)
+                .focused($searchHasKeyboard)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .onSubmit {
+                    guard searching, let first = shown.first?.spaces.first else { return }
+                    model.selection = first.ref
+                    search = ""
+                }
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear Search")
+            }
+        }
+        .font(.system(size: theme.metrics.uiFontSize))
+        .padding(.horizontal, 10)
+        .frame(height: 38)
+        .background(SwiftUI.Color(theme.interface.elevated), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture { searchHasKeyboard = true }
     }
 
     /// One space, with what a long press and a swipe can do to it.
@@ -145,6 +194,52 @@ struct SpacesList: View {
     /// Asks for a space's new name.
     private func rename(_ entry: SpaceEntry) {
         model.prompt = MobilePrompt(title: "Rename Space", value: entry.space.name) { model.renameSpace(entry.ref, to: $0) }
+    }
+}
+
+/// The heading of a project in the list. A tap shows or hides the project's spaces, and a
+/// hidden project shows how many spaces it holds.
+private struct ProjectHeader: View {
+    @EnvironmentObject private var model: MobileModel
+    @Environment(\.theme) private var theme
+    let project: ProjectEntry
+    let collapsed: Bool
+    /// True while the search box has text. The project then stays open.
+    let searching: Bool
+
+    var body: some View {
+        let count = project.spaces.reduce(0) { $0 + 1 + $1.worktrees.count }
+        HStack(spacing: 6) {
+            Button {
+                guard !searching else { return }
+                withAnimation(.easeOut(duration: 0.2)) { model.toggleCollapsed(project.name) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        .frame(width: 12)
+                    Text(project.name)
+                    if collapsed, count > 0 {
+                        Text("\(count)")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 18)
+                            .background(SwiftUI.Color(theme.interface.elevated), in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(project.name)
+            .accessibilityValue(collapsed ? "Hidden, \(count) spaces" : "Shown")
+            .accessibilityHint(searching ? "" : collapsed ? "Shows the spaces" : "Hides the spaces")
+            Button { model.sheet = .newSpace(project: project.name == ProjectTree.unnamedProject ? nil : project.name) } label: {
+                Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+            }
+            .accessibilityLabel("New space in \(project.name)")
+        }
     }
 }
 

@@ -125,6 +125,10 @@ final class DebugBridge {
         case "message-box":
             // message-box on | message-box off: the setting for the box under a terminal.
             model.settings.terminalMessageBox = rest == "on"
+        case "spaces-search": NotificationCenter.default.post(name: ChatTesting.spacesSearch, object: rest)
+        case "collapse":
+            // collapse PROJECT: shows or hides the project's spaces in the list.
+            model.toggleCollapsed(rest)
         case "chat-open-tools": ChatTesting.openTools = rest == "on"
         case "chat-draft":
             if let current { model.chatComposer(machineID: current.ref.machineID, paneID: current.pane).draft = rest }
