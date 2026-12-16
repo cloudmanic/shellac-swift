@@ -95,6 +95,9 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         var options = TerminalOptions.default
         options.scrollback = min(model.settings.scrollbackLines, 2000)
         view = PaneTerminalView(frame: .zero, font: nil, options: options)
+        // The host keeps the terminal clear of the screen's edges, so the scroll view must not
+        // add room of its own for them.
+        view.contentInsetAdjustmentBehavior = .never
         keyBar = TerminalKeyBar(terminal: view, theme: model.theme)
         view.inputAccessoryView = keyBar
         keyBar.refresh()
@@ -493,15 +496,33 @@ final class TextSizeBubble: UIView {
 struct TerminalSurface: UIViewRepresentable {
     let controller: PaneTerminal
 
-    /// A plain view that holds the terminal view at its own size.
+    /// A plain view that holds the terminal view. Where the host runs to the bottom of the
+    /// screen, it keeps only a small margin there, so the last line stays clear of the home
+    /// indicator without a tall empty band under it.
     final class Host: UIView {
+        /// The most room kept under the last line at the bottom of the screen.
+        static let bottomMargin: CGFloat = 14
+
         /// Puts the terminal view in this host, taking it from an older host when needed.
         func embed(_ view: UIView) {
             guard view.superview !== self else { return }
             view.removeFromSuperview()
-            view.frame = bounds
-            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.autoresizingMask = []
             addSubview(view)
+            setNeedsLayout()
+        }
+
+        /// Sizes the terminal view to the host, less the margin at the bottom of the screen.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let margin = min(safeAreaInsets.bottom, Self.bottomMargin)
+            subviews.first?.frame = bounds.inset(by: UIEdgeInsets(top: 0, left: 0, bottom: margin, right: 0))
+        }
+
+        /// The margin follows the screen's edge, which moves when the device turns.
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            setNeedsLayout()
         }
     }
 
