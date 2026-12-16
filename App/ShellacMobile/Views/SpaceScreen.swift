@@ -45,7 +45,11 @@ struct SpaceScreen: View {
         .toolbar {
             if chrome == .bar { ToolbarItem(placement: .principal) { barTitle(space) } }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if width == .compact { AgentsButton() } else { SidebarSwitch() }
+                if width != .compact {
+                    SidebarSwitch()
+                } else if model.settings.showAgentsInbox {
+                    AgentsButton()
+                }
                 if !narrowBar {
                     FilesButton(ref: ref)
                     if model.gitStatus(ref) != nil { GitButton(ref: ref) }

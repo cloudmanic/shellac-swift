@@ -52,6 +52,13 @@ struct SettingsScreen: View {
                     Text("While you type in a chat or a terminal, Volume Up shows the message you sent before, and Volume Down goes forward again.")
                 }
                 Section {
+                    Toggle("Show the Agents List", isOn: $model.settings.showAgentsInbox)
+                } header: {
+                    Text("Agents")
+                } footer: {
+                    Text("The Agents button lists every agent and shows how many need you. Turn this off to hide it.")
+                }
+                Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     Link(destination: AppLinks.website) {
                         LabeledContent("Website", value: "shellacapp.com")
