@@ -212,6 +212,11 @@ struct SpaceScreen: View {
                 Button("New Terminal Tab", systemImage: "terminal") { model.addTab(to: ref) }
                 Button("New Browser Tab", systemImage: "globe") { model.addBrowserTab(to: ref) }
             }
+            if model.paneAddress(machineID: ref.machineID, paneID: pane) != nil {
+                Section {
+                    Button("Copy Pane ID", systemImage: "number") { model.copyPaneAddress(machineID: ref.machineID, paneID: pane) }
+                }
+            }
             Section {
                 Button("Split Right", systemImage: "rectangle.split.2x1") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .horizontal) }
                 Button("Split Down", systemImage: "rectangle.split.1x2") { model.splitPane(machineID: ref.machineID, paneID: pane, axis: .vertical) }
@@ -342,6 +347,11 @@ private struct PanePicker: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
+                    .contextMenu {
+                        if terminal != nil {
+                            Button("Copy Pane ID", systemImage: "number") { model.copyPaneAddress(machineID: ref.machineID, paneID: pane) }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 10)

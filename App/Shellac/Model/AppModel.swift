@@ -1273,10 +1273,18 @@ final class AppModel: ObservableObject {
         ] as [PaneAction?]
         // The chat view only has something to show for an agent, so it is offered for one.
         let chat = isChat(machineID: machineID, paneID: paneID)
-        if chat || terminal(machineID: machineID, paneID: paneID).flatMap({ claudeProcess(in: $0) }) != nil {
-            actions.append(nil)
+        let agent = chat || terminal(machineID: machineID, paneID: paneID).flatMap({ claudeProcess(in: $0) }) != nil
+        let address = paneAddress(machineID: machineID, paneID: paneID)
+        if agent || address != nil { actions.append(nil) }
+        if agent {
             actions.append(PaneAction(title: chat ? "Show Terminal" : "Show Chat", symbol: chat ? "terminal" : "bubble.left.and.bubble.right", key: "/") { [weak self] in
                 self?.setChat(!chat, machineID: machineID, paneID: paneID)
+            })
+        }
+        if let address {
+            actions.append(PaneAction(title: "Copy Pane ID", symbol: "number") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(address, forType: .string)
             })
         }
         if located.tab.root.paneIDs.count > 1 {
@@ -1288,6 +1296,14 @@ final class AppModel: ObservableObject {
         actions.append(nil)
         actions.append(PaneAction(title: "Close Pane", symbol: "xmark", key: "w") { [weak self] in self?.closePaneAsking(machineID: machineID, paneID: paneID) })
         return actions
+    }
+
+    /// What an agent gives `hc` to reach a pane's terminal, such as `stowe/t7`. The machine
+    /// part is the name the machine is linked under in every Core's list, so the address
+    /// works from any linked machine. Nil when the pane has no terminal.
+    func paneAddress(machineID: String, paneID: String) -> String? {
+        guard let machine = machine(machineID), let terminal = terminal(machineID: machineID, paneID: paneID) else { return nil }
+        return "\(LinkManager.peer(for: machine).name)/\(terminal.address)"
     }
 
     /// Removes a pane. The last pane of a tab closes the tab instead.

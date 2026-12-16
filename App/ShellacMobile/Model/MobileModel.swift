@@ -490,6 +490,20 @@ final class MobileModel: ObservableObject {
         stores[machineID]?.terminal(forPane: paneID)
     }
 
+    /// What an agent gives `hc` to reach a pane's terminal, such as `stowe/t7`. The machine
+    /// part is the name the Mac app links the machine under in every Core's list, so the
+    /// address works from any linked machine. Nil when the pane has no terminal.
+    func paneAddress(machineID: String, paneID: String) -> String? {
+        guard let machine = machine(machineID), let terminal = terminal(machineID: machineID, paneID: paneID) else { return nil }
+        return "\(MachineLinks.name(for: machine.name))/\(terminal.address)"
+    }
+
+    /// Puts a pane's address on the clipboard, to paste into another agent's chat.
+    func copyPaneAddress(machineID: String, paneID: String) {
+        guard let address = paneAddress(machineID: machineID, paneID: paneID) else { return }
+        UIPasteboard.general.string = address
+    }
+
     /// The most urgent agent state among a set of panes, for a tab or space mark.
     func aggregateState(machineID: String, paneIDs: [String]) -> AgentState? {
         paneIDs.compactMap { terminal(machineID: machineID, paneID: $0)?.agentState }
