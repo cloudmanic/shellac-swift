@@ -161,6 +161,9 @@ public struct LocalState: Codable, Equatable, Sendable {
     /// Projects that have no spaces yet and so exist only here.
     public var emptyProjects: [String] = []
     public var collapsedProjects: [String] = []
+    /// The panes that show the chat's message box under their terminal, keyed by
+    /// `machineID/paneID`. It is how this device types, so it is not in the layout.
+    public var messageBoxPanes: [String] = []
     public var sidebarWidth: Double = 250
     /// The last agent turn the person has seen per terminal, keyed by `machineID/address`.
     public var seenTurns: [String: Int] = [:]
@@ -185,6 +188,7 @@ public struct LocalState: Codable, Equatable, Sendable {
         projectOrder = try c.decodeIfPresent([String].self, forKey: .projectOrder) ?? []
         emptyProjects = try c.decodeIfPresent([String].self, forKey: .emptyProjects) ?? []
         collapsedProjects = try c.decodeIfPresent([String].self, forKey: .collapsedProjects) ?? []
+        messageBoxPanes = try c.decodeIfPresent([String].self, forKey: .messageBoxPanes) ?? []
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 250
         seenTurns = try c.decodeIfPresent([String: Int].self, forKey: .seenTurns) ?? [:]
         lastCrashCheck = try c.decodeIfPresent(Double.self, forKey: .lastCrashCheck)
