@@ -37,7 +37,7 @@ struct SpacesList: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !model.machines.isEmpty {
-                    AgentsButton()
+                    if model.settings.showAgentsInbox { AgentsButton() }
                     Button { model.sheet = .newSpace(project: nil) } label: { Image(systemName: "plus") }
                         .accessibilityLabel("New Space")
                 }
@@ -219,7 +219,8 @@ private struct TroubleRow: View {
     }
 }
 
-/// The button that opens the Agents list. It carries the count of agents that wait for the person.
+/// The button that opens the Agents list. It carries the count of agents that wait for the
+/// person. It shows only while the Agents list is turned on in settings.
 struct AgentsButton: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
