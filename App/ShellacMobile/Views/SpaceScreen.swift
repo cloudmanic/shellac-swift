@@ -184,42 +184,13 @@ struct SpaceScreen: View {
         model.web(machineID: ref.machineID, paneID: pane) != nil
     }
 
-    /// The button that shows the pane the person works in the next way: the terminal, the
-    /// terminal with the message box under it, or the chat. Its symbol is the next way. A long
-    /// press lists all three, to go straight to one.
+    /// The switch between the terminal and the chat view of the pane the person works in.
     private func chatSwitch(_ pane: String) -> some View {
-        let now = model.paneMode(machineID: ref.machineID, paneID: pane)
-        let all = MobileModel.PaneMode.allCases
-        let next = all[((all.firstIndex(of: now) ?? 0) + 1) % all.count]
-        return Button { model.nextPaneMode(machineID: ref.machineID, paneID: pane) } label: {
-            Image(systemName: Self.symbol(of: next))
+        let chat = model.isChat(machineID: ref.machineID, paneID: pane)
+        return Button { model.setChat(!chat, machineID: ref.machineID, paneID: pane) } label: {
+            Image(systemName: chat ? "terminal" : "bubble.left.and.bubble.right")
         }
-        .contextMenu {
-            ForEach(all, id: \.self) { mode in
-                Button { model.setPaneMode(mode, machineID: ref.machineID, paneID: pane) } label: {
-                    Label(Self.title(of: mode), systemImage: mode == now ? "checkmark" : Self.symbol(of: mode))
-                }
-            }
-        }
-        .accessibilityLabel("Show \(Self.title(of: next))")
-    }
-
-    /// The symbol of a way to show a pane.
-    private static func symbol(of mode: MobileModel.PaneMode) -> String {
-        switch mode {
-        case .terminal: "terminal"
-        case .messageBox: "keyboard"
-        case .chat: "bubble.left.and.bubble.right"
-        }
-    }
-
-    /// The name of a way to show a pane.
-    private static func title(of mode: MobileModel.PaneMode) -> String {
-        switch mode {
-        case .terminal: "Terminal"
-        case .messageBox: "Terminal with Message Box"
-        case .chat: "Chat"
-        }
+        .accessibilityLabel(chat ? "Show Terminal" : "Show Chat")
     }
 
     /// What can be done to the front tab and its pane. In the tab row the menu takes the same
@@ -411,8 +382,8 @@ private struct PaneTree: View {
     }
 }
 
-/// One pane: its terminal, with or without the message box, or its chat, or a note on why
-/// there is nothing to show.
+/// One pane: its terminal, with the message box under it when the setting is on, or its
+/// chat, or a note on why there is nothing to show.
 struct PaneView: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
@@ -426,13 +397,12 @@ struct PaneView: View {
             if let page = model.web(machineID: machineID, paneID: paneID) {
                 WebPaneScreen(browser: model.webController(machineID: machineID, paneID: paneID), page: page, machineID: machineID, paneID: paneID)
             } else if let terminal = model.terminal(machineID: machineID, paneID: paneID) {
-                let mode = model.paneMode(machineID: machineID, paneID: paneID)
-                if mode == .chat, let feed = model.chatFeed(machineID: machineID, paneID: paneID) {
+                if model.isChat(machineID: machineID, paneID: paneID), let feed = model.chatFeed(machineID: machineID, paneID: paneID) {
                     ChatScreen(
                         machineID: machineID, paneID: paneID, terminal: terminal, feed: feed,
                         input: model.chatComposer(machineID: machineID, paneID: paneID)
                     )
-                } else if mode == .messageBox {
+                } else if model.settings.terminalMessageBox {
                     TerminalBoxScreen(
                         machineID: machineID, paneID: paneID, terminal: terminal,
                         input: model.chatComposer(machineID: machineID, paneID: paneID)

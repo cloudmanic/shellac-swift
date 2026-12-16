@@ -122,15 +122,9 @@ final class DebugBridge {
             }
         case "chat":
             if let current { model.setChat(rest == "on", machineID: current.ref.machineID, paneID: current.pane) }
-        case "pane-mode":
-            // pane-mode next | pane-mode terminal | pane-mode messageBox | pane-mode chat
-            guard let current else { return }
-            if rest == "next" {
-                model.nextPaneMode(machineID: current.ref.machineID, paneID: current.pane)
-            } else if let mode = MobileModel.PaneMode.allCases.first(where: { "\($0)" == rest }) {
-                model.setPaneMode(mode, machineID: current.ref.machineID, paneID: current.pane)
-            }
-            say("pane-mode \(model.paneMode(machineID: current.ref.machineID, paneID: current.pane))")
+        case "message-box":
+            // message-box on | message-box off: the setting for the box under a terminal.
+            model.settings.terminalMessageBox = rest == "on"
         case "chat-open-tools": ChatTesting.openTools = rest == "on"
         case "chat-draft":
             if let current { model.chatComposer(machineID: current.ref.machineID, paneID: current.pane).draft = rest }
@@ -250,7 +244,7 @@ final class DebugBridge {
             let chat = model.isChat(machineID: current.ref.machineID, paneID: current.pane)
             let feed = model.chatFeed(machineID: current.ref.machineID, paneID: current.pane)
             let composer = model.chatComposer(machineID: current.ref.machineID, paneID: current.pane)
-            lines.append("mode=\(model.paneMode(machineID: current.ref.machineID, paneID: current.pane)) app=\(terminal?.status?.app ?? "-") program=\(terminal?.foreground?.argv.first ?? "-")")
+            lines.append("messageBox=\(model.settings.terminalMessageBox) app=\(terminal?.status?.app ?? "-") program=\(terminal?.foreground?.argv.first ?? "-")")
             lines.append("chat=\(chat) items=\(feed?.items.count ?? 0) state=\(terminal?.agentState.map { "\($0)" } ?? "none") draft=[\(composer.draft)] rows=\(composer.suggestions.map(\.title).prefix(5).joined(separator: ","))")
         } else {
             lines.append("showing nothing")

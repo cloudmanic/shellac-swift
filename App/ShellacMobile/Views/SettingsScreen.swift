@@ -44,12 +44,13 @@ struct SettingsScreen: View {
                     .onChange(of: model.settings.terminalFontSize) { _, _ in model.terminalFontChanged() }
                 }
                 Section {
+                    Toggle("Message Box Under Terminals", isOn: $model.settings.terminalMessageBox)
                     Toggle("Volume Buttons Show Past Messages", isOn: $volumeKeys)
                         .onChange(of: volumeKeys) { _, _ in VolumeKeys.shared.settingChanged() }
                 } header: {
                     Text("Typing")
                 } footer: {
-                    Text("While you type in a chat or a terminal, Volume Up shows the message you sent before, and Volume Down goes forward again.")
+                    Text("The message box under a terminal is the chat's own box. Turn it off to type in the terminal itself. While you type, Volume Up shows the message you sent before, and Volume Down goes forward again.")
                 }
                 Section {
                     Toggle("Show the Agents List", isOn: $model.settings.showAgentsInbox)
