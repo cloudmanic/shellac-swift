@@ -108,6 +108,11 @@ final class DebugBridge {
                 let titles = model.paneActions(machineID: ref.machineID, paneID: pane).map { $0?.title ?? "---" }
                 try? titles.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
             }
+        case "pane-action":
+            // Runs the item of the focused pane's right-click menu that has this title.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                model.paneActions(machineID: ref.machineID, paneID: pane).compactMap { $0 }.first { $0.title == arg }?.action()
+            }
         case "close": model.closeFocusedPane()
         case "next-pane": model.focusAdjacentPane(forward: true)
         case "select-tab": model.selectTab(index: Int(arg) ?? 0)
