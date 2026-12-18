@@ -71,6 +71,7 @@ struct RootView: View {
             .environment(\.theme, theme)
             .tint(SwiftUI.Color(theme.interface.accent))
         }
+        .fullScreenCover(item: $model.picture) { PictureViewer(image: $0.image) }
         .alert(model.confirm?.title ?? "", isPresented: Binding(get: { model.confirm != nil }, set: { if !$0 { model.confirm = nil } }), presenting: model.confirm) { ask in
             Button(ask.confirm, role: .destructive) { ask.action() }
             Button("Cancel", role: .cancel) {}

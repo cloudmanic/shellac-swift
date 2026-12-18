@@ -55,7 +55,7 @@ final class PaneTerminalView: TerminalView {
 /// the stream is closed when the view leaves the screen, and a chat message is typed through
 /// a stream that keeps the terminal's size as it is.
 @MainActor
-final class PaneTerminal: NSObject, TerminalViewDelegate {
+final class PaneTerminal: NSObject, TerminalViewDelegate, UIGestureRecognizerDelegate {
     let machineID: String
     let paneID: String
     let view: PaneTerminalView
@@ -84,6 +84,14 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     private let sizeBubble = TextSizeBubble()
     /// The smallest and largest text sizes, the same as the stepper in settings.
     static let fontSizes: ClosedRange<Double> = 8...24
+    /// The pictures the program drew, which Core leaves out when it repaints after an attach.
+    private let pictures = TerminalPictures()
+    /// The terminal the kept pictures came from.
+    private var picturesAddress: String?
+    /// True from an attach until its repaint arrives, when the kept pictures are drawn again.
+    private var replayPictures = false
+    /// The tap that opens a picture large.
+    private var pictureTap: UITapGestureRecognizer?
 
     /// Creates the view for a pane. Nothing is attached until the view is on screen.
     init(model: MobileModel, machineID: String, paneID: String) {
@@ -117,6 +125,10 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         }
         view.onPastePictures = { [weak self] pictures in self?.pastePictures(pictures) }
         view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedPicture(_:)))
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
+        pictureTap = tap
         view.onMoveToWindow = { [weak self] in
             // Layout runs after the view is added, so the size is only right on the next turn.
             DispatchQueue.main.async { self?.screenChanged() }
@@ -227,12 +239,11 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         let mine = generation
         let epoch = session.epoch
         let colors = model?.theme.terminal
-        // Core answers a program's color queries with these, so agents pick readable colors.
-        let display: JSONValue = [
-            "fg": .string(colors?.foreground.rgbHex ?? "#ffffff"),
-            "bg": .string(colors?.background.rgbHex ?? "#000000"),
-            "cursor": .string(colors?.cursor.rgbHex ?? "#ffffff"),
-        ]
+        let display = view.coreDisplay(
+            foreground: colors?.foreground.rgbHex ?? "#ffffff",
+            background: colors?.background.rgbHex ?? "#000000",
+            cursor: colors?.cursor.rgbHex ?? "#ffffff",
+            scale: view.window?.screen.scale ?? 3)
         attachTask = Task { @MainActor in
             defer { self.attachTask = nil }
             do {
@@ -240,6 +251,11 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
                 guard mine == self.generation else { stream.close(); return }
                 // Core repaints the whole screen and history, so the old contents are cleared first.
                 self.view.resetToInitialState()
+                if self.picturesAddress != address {
+                    self.pictures.removeAll()
+                    self.picturesAddress = address
+                }
+                self.replayPictures = !typing
                 self.stream = stream
                 self.attachedAddress = address
                 self.attachedEpoch = epoch
@@ -272,8 +288,16 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         guard mine == generation else { return }
         switch event {
         case .data(let data):
+            // Pictures are kept even from a stream that is only typed through, to draw later.
+            pictures.feed(data)
             // Output of a stream that is only typed through is not drawn.
             if !typingOnly { view.feed(byteArray: [UInt8](data)[...]) }
+            // The repaint after an attach names pictures by id but does not carry them.
+            if replayPictures {
+                replayPictures = false
+                let again = pictures.replay()
+                if !again.isEmpty { view.feed(byteArray: [UInt8](again)[...]) }
+            }
             // Credit is returned only after drawing, which is what throttles a flood of output.
             stream?.acknowledge(bytes: data.count)
         case .resize:
@@ -390,6 +414,34 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     /// Types text as keys, for tests.
     func type(_ text: String) {
         stream?.send(Data(text.utf8))
+    }
+
+    // MARK: - Pictures
+
+    /// The id of the picture at a point in the view, or nil when there is none. The view
+    /// scrolls, so the shown rows start at the top of its bounds.
+    private func pictureID(at point: CGPoint) -> UInt32? {
+        guard !pictures.isEmpty, let cell = view.cell(at: point, top: view.bounds.minY) else { return nil }
+        return view.pictureID(column: cell.column, row: cell.row)
+    }
+
+    /// Opens a tapped picture over the whole screen.
+    @objc private func tappedPicture(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, let id = pictureID(at: recognizer.location(in: view)),
+              let picture = pictures.picture(placeholderID: id)?.makeImage() else { return }
+        model?.showPicture(UIImage(cgImage: picture, scale: view.window?.screen.scale ?? 3, orientation: .up))
+    }
+
+    /// The picture tap only looks at touches that land on a picture, so every other tap
+    /// reaches the terminal as before.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard recognizer === pictureTap else { return true }
+        return pictureID(at: touch.location(in: view)) != nil
+    }
+
+    /// The picture tap never stops the terminal's own gestures.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
     }
 
     // MARK: - TerminalViewDelegate
