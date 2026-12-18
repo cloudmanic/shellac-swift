@@ -61,8 +61,6 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
     let view: PaneTerminalView
     /// This terminal's name at the volume buttons.
     private let volumeID = UUID()
-    /// The bar above this terminal's keyboard.
-    private let keyBar: TerminalKeyBar
     /// The newest place on screen that was made for this terminal.
     weak var host: UIView?
     private weak var model: MobileModel?
@@ -98,9 +96,9 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
         // The host keeps the terminal clear of the screen's edges, so the scroll view must not
         // add room of its own for them.
         view.contentInsetAdjustmentBehavior = .never
-        keyBar = TerminalKeyBar(terminal: view, theme: model.theme)
-        view.inputAccessoryView = keyBar
-        keyBar.refresh()
+        // The key toolbar under the terminal holds the keys a phone keyboard lacks, so the
+        // keyboard has no bar of its own.
+        view.inputAccessoryView = nil
         super.init()
         view.terminalDelegate = self
         view.onFocus = { [weak self] in
@@ -139,7 +137,6 @@ final class PaneTerminal: NSObject, TerminalViewDelegate {
             return SwiftTerm.Color(red: UInt16(c.r * 65535), green: UInt16(c.g * 65535), blue: UInt16(c.b * 65535))
         })
         view.keyboardAppearance = model.theme.isDark ? .dark : .light
-        keyBar.apply(theme: model.theme)
         setFont(size: model.settings.terminalFontSize)
     }
 

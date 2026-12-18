@@ -178,8 +178,14 @@ final class DebugBridge {
             VolumeKeys.shared.press(rest == "up" ? -1 : 1)
         case "unfocus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).unfocus() }
-        case "terminal-keys":
-            TerminalKeyBar.keysShown = rest == "on"
+        case "key-toolbar":
+            // key-toolbar on | off | reset | dump
+            let setup = KeyToolbarSetup.shared
+            switch rest {
+            case "reset": setup.reset()
+            case "dump": say("toolbar shown=\(setup.shown) " + setup.buttons.map { $0.key?.rawValue ?? $0.shortcutTitle }.joined(separator: ","))
+            default: setup.shown = rest == "on"
+            }
         case "theme":
             model.settings.themeMode = rest
         case "sidebar":
