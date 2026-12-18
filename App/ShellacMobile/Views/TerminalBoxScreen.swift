@@ -50,7 +50,6 @@ struct TerminalBoxScreen: View {
                     .padding(.horizontal, 12)
                 }
             }
-            .padding(.top, toolbar.shown ? 0 : 8)
             .background(SwiftUI.Color(theme.interface.content))
         }
         .font(.system(size: theme.metrics.uiFontSize))

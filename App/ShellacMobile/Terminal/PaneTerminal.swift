@@ -492,6 +492,8 @@ final class TextSizeBubble: UIView {
 /// outlives this wrapper, so scrollback survives a change of tab.
 struct TerminalSurface: UIViewRepresentable {
     let controller: PaneTerminal
+    /// Room kept free under the last line, on top of the margin at the bottom of the screen.
+    var bottomExtra: CGFloat = 0
 
     /// A plain view that holds the terminal view. Where the host runs to the bottom of the
     /// screen, it keeps only a small margin there, so the last line stays clear of the home
@@ -499,6 +501,10 @@ struct TerminalSurface: UIViewRepresentable {
     final class Host: UIView {
         /// The most room kept under the last line at the bottom of the screen.
         static let bottomMargin: CGFloat = 14
+        /// Room kept free under the last line for something drawn over it, such as a handle.
+        var extra: CGFloat = 0 {
+            didSet { if extra != oldValue { setNeedsLayout() } }
+        }
 
         /// Puts the terminal view in this host, taking it from an older host when needed.
         func embed(_ view: UIView) {
@@ -509,10 +515,11 @@ struct TerminalSurface: UIViewRepresentable {
             setNeedsLayout()
         }
 
-        /// Sizes the terminal view to the host, less the margin at the bottom of the screen.
+        /// Sizes the terminal view to the host, less the margin at the bottom of the screen and any
+        /// extra room asked for.
         override func layoutSubviews() {
             super.layoutSubviews()
-            let margin = min(safeAreaInsets.bottom, Self.bottomMargin)
+            let margin = min(safeAreaInsets.bottom, Self.bottomMargin) + extra
             subviews.first?.frame = bounds.inset(by: UIEdgeInsets(top: 0, left: 0, bottom: margin, right: 0))
         }
 
@@ -527,6 +534,7 @@ struct TerminalSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> Host {
         let host = Host()
         controller.host = host
+        host.extra = bottomExtra
         host.embed(controller.view)
         return host
     }
@@ -534,6 +542,7 @@ struct TerminalSurface: UIViewRepresentable {
     /// Keeps the terminal view in its host. An older host of the same pane can still get an
     /// update while it leaves the screen, and must not take the terminal view back.
     func updateUIView(_ host: Host, context: Context) {
+        host.extra = bottomExtra
         if controller.host === host { host.embed(controller.view) }
     }
 }

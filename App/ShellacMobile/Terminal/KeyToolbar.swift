@@ -49,22 +49,41 @@ struct ToolbarTerminal<Box: View>: View {
 
     var body: some View {
         let controller = model.paneTerminal(machineID: machineID, paneID: paneID)
+        let handleInTerminal = bare && !setup.shown
         VStack(spacing: 0) {
-            TerminalSurface(controller: controller)
+            TerminalSurface(controller: controller, bottomExtra: handleInTerminal ? ToolbarHandle.height : 0)
                 .padding(.horizontal, theme.metrics.panePadding)
                 .background(SwiftUI.Color(theme.terminal.background))
+                // With nothing under the terminal, the handle sits in room the terminal keeps
+                // free above the home indicator.
+                .overlay(alignment: .bottom) {
+                    if handleInTerminal {
+                        ToolbarHandle(shown: false, chevron: true) { setShown($0) }
+                            .padding(.bottom, TerminalSurface.Host.bottomMargin)
+                    }
+                }
                 .overlay(alignment: .bottom) { panelView(controller) }
                 .overlay(alignment: .bottomTrailing) {
-                    if !setup.shown { hiddenButtons.padding(.bottom, bare ? TerminalSurface.Host.bottomMargin : 0) }
+                    if !setup.shown, keyboardUp, composing?.wrappedValue != true {
+                        RoundButton(symbol: "keyboard.chevron.compact.down", name: "Hide Keyboard") { hideKeyboard() }
+                            .padding(10)
+                            .padding(.bottom, bare ? TerminalSurface.Host.bottomMargin : 0)
+                    }
                 }
                 // With nothing under it, the terminal runs into the room the screen keeps at its
                 // bottom edge, and its host keeps a small margin there instead.
-                .ignoresSafeArea(.container, edges: bare && !setup.shown ? .bottom : [])
-            if setup.shown || !bare {
+                .ignoresSafeArea(.container, edges: handleInTerminal ? .bottom : [])
+            if !handleInTerminal {
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
+                ToolbarHandle(shown: setup.shown, chevron: false) { setShown($0) }
+                    .background(SwiftUI.Color(theme.interface.content))
             }
             if setup.shown { row(controller) }
-            box
+            // A swipe up on the message box brings the toolbar out of it, and a swipe down puts
+            // it away. The swipe works beside taps and typing, which need no movement.
+            box.simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                if let up = ToolbarHandle.swipe(value) { setShown(up) }
+            })
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -75,8 +94,7 @@ struct ToolbarTerminal<Box: View>: View {
 
     // MARK: - The row
 
-    /// The row of keys, with a button at its end that puts the keyboard away, or the toolbar
-    /// when there is no keyboard.
+    /// The row of keys, with a button at its end that puts the keyboard away while it is up.
     private func row(_ controller: PaneTerminal) -> some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -85,16 +103,12 @@ struct ToolbarTerminal<Box: View>: View {
                 }
                 .padding(.horizontal, 8)
             }
-            Group {
-                if keyboardUp {
-                    endButton("keyboard.chevron.compact.down", name: "Hide Keyboard") { hideKeyboard() }
-                } else {
-                    endButton("chevron.down", name: "Hide Key Toolbar") { withAnimation(.easeOut(duration: 0.2)) { setup.shown = false } }
-                }
+            if keyboardUp {
+                endButton("keyboard.chevron.compact.down", name: "Hide Keyboard") { hideKeyboard() }
+                    .padding(.trailing, 4)
             }
-            .padding(.trailing, 4)
         }
-        .frame(height: 44)
+        .frame(height: 40)
         .background(SwiftUI.Color(theme.interface.content).ignoresSafeArea(.container, edges: bare ? .bottom : []))
     }
 
@@ -125,26 +139,12 @@ struct ToolbarTerminal<Box: View>: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: CGFloat(theme.metrics.uiFontSize)))
-                .frame(width: 36, height: 44)
+                .frame(width: 36, height: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
         .accessibilityLabel(name)
-    }
-
-    /// While the toolbar is hidden, the small round button that brings it back. Under a bare
-    /// terminal there is also one that puts the keyboard away, which the toolbar holds otherwise.
-    private var hiddenButtons: some View {
-        HStack(spacing: 8) {
-            if keyboardUp, composing?.wrappedValue != true {
-                RoundButton(symbol: "keyboard.chevron.compact.down", name: "Hide Keyboard") { hideKeyboard() }
-            }
-            RoundButton(symbol: "chevron.up", name: "Show Key Toolbar") {
-                withAnimation(.easeOut(duration: 0.2)) { setup.shown = true }
-            }
-        }
-        .padding(10)
     }
 
     // MARK: - Pop-ups
@@ -235,6 +235,13 @@ struct ToolbarTerminal<Box: View>: View {
             view.allowMouseReporting.toggle()
             mouseOn = view.allowMouseReporting
         }
+    }
+
+    /// Shows or hides the toolbar, with a small tap felt when it changes.
+    private func setShown(_ shown: Bool) {
+        guard setup.shown != shown else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeOut(duration: 0.2)) { setup.shown = shown }
     }
 
     /// Opens a pop-up, or closes it when it is open.
@@ -407,6 +414,51 @@ private final class KeyRepeater: ObservableObject {
     func takeFired() -> Bool {
         defer { fired = false }
         return fired
+    }
+}
+
+/// The grab line that shows and hides the toolbar. It sits on top of the toolbar, or of the
+/// message box while the toolbar is hidden. Under a terminal with no message box it is a small
+/// chevron instead, so it does not look like the home indicator under it.
+private struct ToolbarHandle: View {
+    @Environment(\.theme) private var theme
+    /// The height of the strip that holds the line.
+    static let height: CGFloat = 12
+    let shown: Bool
+    let chevron: Bool
+    /// Called with true to show the toolbar and false to hide it.
+    let set: (Bool) -> Void
+
+    var body: some View {
+        Group {
+            if chevron {
+                Image(systemName: "chevron.compact.up").font(.system(size: 15, weight: .semibold))
+            } else {
+                Capsule().frame(width: 36, height: 4)
+            }
+        }
+        .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary).opacity(0.6))
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height)
+        .contentShape(Rectangle())
+        .onTapGesture { set(!shown) }
+        .gesture(DragGesture(minimumDistance: 6).onEnded { value in
+            if let up = Self.swipe(value) { set(up) }
+        })
+        .accessibilityElement()
+        .accessibilityLabel(shown ? "Hide Key Toolbar" : "Show Key Toolbar")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { set(!shown) }
+    }
+
+    /// Reads a drag as a swipe: true for up, false for down, nil when it went mostly sideways
+    /// or not far. A quick flick counts by where it was heading.
+    static func swipe(_ value: DragGesture.Value) -> Bool? {
+        let dy = value.translation.height, flick = value.predictedEndTranslation.height
+        guard abs(dy) > abs(value.translation.width) * 1.5 else { return nil }
+        if dy <= -20 || flick <= -60 { return true }
+        if dy >= 20 || flick >= 60 { return false }
+        return nil
     }
 }
 
