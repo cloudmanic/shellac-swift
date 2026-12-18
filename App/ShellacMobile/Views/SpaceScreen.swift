@@ -392,8 +392,8 @@ private struct PaneTree: View {
     }
 }
 
-/// One pane: its terminal, with the message box under it when the setting is on, or its
-/// chat, or a note on why there is nothing to show.
+/// One pane: its terminal with the key toolbar, and the message box under them when the
+/// setting is on, or its chat, or a note on why there is nothing to show.
 struct PaneView: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
@@ -418,12 +418,7 @@ struct PaneView: View {
                         input: model.chatComposer(machineID: machineID, paneID: paneID)
                     )
                 } else {
-                    // The terminal runs into the room the screen keeps at its bottom edge. Its
-                    // host keeps a small margin there instead.
-                    TerminalSurface(controller: model.paneTerminal(machineID: machineID, paneID: paneID))
-                        .padding(.horizontal, theme.metrics.panePadding)
-                        .background(SwiftUI.Color(theme.terminal.background))
-                        .ignoresSafeArea(.container, edges: .bottom)
+                    ToolbarTerminal(machineID: machineID, paneID: paneID, terminal: terminal)
                 }
             } else {
                 empty

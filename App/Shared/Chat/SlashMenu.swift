@@ -64,6 +64,10 @@ final class ChatComposer: ObservableObject {
     var isOpen: Bool { !suggestions.isEmpty }
     var current: Suggestion? { suggestions.indices.contains(selected) ? suggestions[selected] : nil }
 
+    /// Every command the agent takes here: its own, and the command and skill files found on
+    /// the machine.
+    var allCommands: [SlashCommand] { commands }
+
     /// The command with this name, if it is a known one.
     func command(named name: String) -> SlashCommand? {
         commands.first { $0.name == name }

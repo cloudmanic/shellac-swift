@@ -9,12 +9,14 @@
 import ShellacKit
 import SwiftUI
 
-/// A pane's terminal with the chat's message box under it. The terminal shows the agent as it
-/// draws itself, and the box is an easier place to write on a phone than the agent's own
-/// input line. A message is pasted into the terminal and Return is pressed, as in the chat.
+/// A pane's terminal with the key toolbar and the chat's message box under it. The terminal
+/// shows the agent as it draws itself, and the box is an easier place to write on a phone than
+/// the agent's own input line. A message is pasted into the terminal and Return is pressed, as
+/// in the chat.
 struct TerminalBoxScreen: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
+    @ObservedObject private var toolbar = KeyToolbarSetup.shared
     let machineID: String
     let paneID: String
     let terminal: CoreTerminal
@@ -30,18 +32,16 @@ struct TerminalBoxScreen: View {
     @State private var watcher = UUID()
 
     var body: some View {
-        VStack(spacing: 0) {
-            TerminalSurface(controller: model.paneTerminal(machineID: machineID, paneID: paneID))
-                .padding(.horizontal, theme.metrics.panePadding)
-                .background(SwiftUI.Color(theme.terminal.background))
-            Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
+        ToolbarTerminal(machineID: machineID, paneID: paneID, terminal: terminal, input: input, composing: $composing,
+                        failed: { sendError = $0 }) {
             MessageBox(
                 input: input, composing: $composing, error: $sendError, working: terminal.agentState == .working,
                 placeholder: model.claudeProcess(in: terminal) == nil ? "Type a command" : "Message Claude Code", send: send
             ) {
                 model.interruptAgent(machineID: machineID, paneID: paneID)
             } footer: {
-                if composing {
+                // The key toolbar has this button while it shows.
+                if composing, !toolbar.shown {
                     HStack {
                         Spacer(minLength: 0)
                         HideKeyboardButton(composing: $composing)
@@ -50,7 +50,7 @@ struct TerminalBoxScreen: View {
                     .padding(.horizontal, 12)
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, toolbar.shown ? 0 : 8)
             .background(SwiftUI.Color(theme.interface.content))
         }
         .font(.system(size: theme.metrics.uiFontSize))
