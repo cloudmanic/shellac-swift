@@ -168,6 +168,14 @@ final class DebugBridge {
                     try? out.write(toFile: arg, atomically: true, encoding: .utf8)
                 }
             }
+        case "click-picture":
+            // Clicks the first picture a program drew in the focused pane.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
+                clickPicture(model.controller(machineID: ref.machineID, paneID: pane).view)
+            }
+        case "reconnect":
+            // Drops every machine's line, so each pane attaches again.
+            for machine in model.machines { model.session(machine.id)?.forceReconnect() }
         case "crash": fatalError("Crash asked for by a test.")
         case "snapshot": snapshot(to: arg)
         case "picture":
@@ -443,6 +451,29 @@ final class DebugBridge {
         }
     }
 
+    /// Presses and lets go of the mouse on the first picture placeholder on the screen of a
+    /// terminal view.
+    private func clickPicture(_ view: PaneTerminalView) {
+        guard let window = view.window, let size = view.cellSizeInPoints,
+              let rows = view.terminalContentSnapshot(region: .viewport)?.rows else { return }
+        for (row, line) in rows.enumerated() {
+            guard let column = line.cells.firstIndex(where: { $0.text.unicodeScalars.first?.value == TerminalPictures.placeholderScalar }) else { continue }
+            let fromTop = (CGFloat(row) + 0.5) * size.height
+            let point = CGPoint(x: (CGFloat(column) + 0.5) * size.width, y: view.isFlipped ? fromTop : view.bounds.height - fromTop)
+            let location = view.convert(point, to: nil)
+            // The events go straight to the view: a window in the background would take a
+            // first click only to come forward.
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ) else { continue }
+                if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+            }
+            return
+        }
+    }
+
     /// Saves a picture of the main window by rendering its layer tree, which needs no
     /// screen-recording permission and works while the display is asleep.
     private func snapshot(to path: String) {
@@ -498,6 +529,7 @@ final class DebugBridge {
         let git = model.gitPanel
         out += "git mode=\(model.panelMode.rawValue) repo=\(git.isRepo) branch=\(git.snapshot?.branch ?? "-") upstream=\(git.snapshot?.upstream ?? "-") ahead=\(git.snapshot?.ahead ?? 0) behind=\(git.snapshot?.behind ?? 0) op=\(git.snapshot?.operation?.rawValue ?? "-") changes=\((git.snapshot?.changes ?? []).map { "\($0.kind.letter):\($0.path):+\($0.additions)-\($0.deletions)" }.joined(separator: ",")) excluded=\(git.excluded.sorted().joined(separator: ",")) commits=\(git.commits.prefix(4).map(\.subject).joined(separator: "|")) unpushed=\(git.unpushed.count) route=\(git.route) large=\(git.large) working=\(git.working ?? "-") failure=[\(git.failure ?? "")] note=[\(git.note ?? "")] branches=\(git.branches.joined(separator: ","))\n"
         out += "selection=\(model.selection.flatMap { model.space($0)?.name } ?? "-")\n"
+        if case .picture(let shown) = model.sheet { out += "picture-sheet \(Int(shown.image.size.width))x\(Int(shown.image.size.height))\n" }
         if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
             let on = model.isChat(machineID: ref.machineID, paneID: pane)
             let composer = model.chatComposer(machineID: ref.machineID, paneID: pane)

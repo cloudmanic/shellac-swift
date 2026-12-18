@@ -19,6 +19,13 @@ final class PaneTerminalView: TerminalView {
     var onMoveToWindow: (() -> Void)?
     /// Builds the pane's menu for a right-click.
     var onMenu: (() -> NSMenu?)?
+    /// Shows a picture the program drew, by its id. False when there is no such picture.
+    var onPictureClick: ((UInt32) -> Bool)?
+    /// True when the program has drawn pictures, so a click is worth checking for one.
+    var hasPictures = false
+    /// True from a click that opened a picture until the button comes up, so the rest of
+    /// that click does not reach the program or start a selection.
+    private var swallowingClick = false
 
     /// When true, a right-click goes to the program in the terminal, for programs that
     /// have their own right-click menu. Control with a right-click still opens the pane's menu.
@@ -35,6 +42,42 @@ final class PaneTerminalView: TerminalView {
         window?.makeFirstResponder(self)
         if passes(event) { return super.rightMouseDown(with: event) }
         if let menu = onMenu?() { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+    }
+
+    /// A plain click on a picture the program drew opens it large. Any other click goes to
+    /// the terminal as usual.
+    override func mouseDown(with event: NSEvent) {
+        if hasPictures, event.clickCount == 1,
+           event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+           let id = pictureID(at: event), onPictureClick?(id) == true {
+            window?.makeFirstResponder(self)
+            swallowingClick = true
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    /// The drag of a click that opened a picture is not a selection.
+    override func mouseDragged(with event: NSEvent) {
+        if !swallowingClick { super.mouseDragged(with: event) }
+    }
+
+    /// Ends a click; the end of one that opened a picture goes nowhere.
+    override func mouseUp(with event: NSEvent) {
+        if swallowingClick {
+            swallowingClick = false
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    /// The id of the picture under the mouse, or nil when there is none. The view's rows
+    /// run from its top, while the mouse is measured from its bottom.
+    private func pictureID(at event: NSEvent) -> UInt32? {
+        let point = convert(event.locationInWindow, from: nil)
+        let fromTop = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
+        guard let cell = cell(at: fromTop, top: 0) else { return nil }
+        return pictureID(column: cell.column, row: cell.row)
     }
 
     /// The program must not get the end of a click whose start it never saw.
@@ -127,6 +170,12 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     private var retry: DispatchWorkItem?
     /// Rises on every attach, so output from a stream that was replaced is dropped.
     private var generation = 0
+    /// The pictures the program drew, which Core leaves out when it repaints after an attach.
+    private let pictures = TerminalPictures()
+    /// The terminal the kept pictures came from.
+    private var picturesAddress: String?
+    /// True from an attach until its repaint arrives, when the kept pictures are drawn again.
+    private var replayPictures = false
 
     /// Creates the view for a pane. Nothing is attached until `sync()` finds a terminal.
     init(model: AppModel, machineID: String, paneID: String) {
@@ -151,6 +200,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         view.onMenu = { [weak self] in self?.menu() }
         view.onPasteImage = { [weak self] data in self?.upload(name: "pasted-image.png", data: data) }
         view.onPasteFiles = { [weak self] urls in self?.pasteFiles(urls) }
+        view.onPictureClick = { [weak self] id in self?.showPicture(id) ?? false }
         view.onMoveToWindow = { [weak self] in
             // Layout runs after the view is added, so the size is only right on the next turn.
             DispatchQueue.main.async {
@@ -223,12 +273,11 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         let epoch = session.epoch
         let size = gridSize
         let colors = model?.theme.terminal
-        // Core answers a program's color queries with these, so agents pick readable colors.
-        let display: JSONValue = [
-            "fg": .string(colors?.foreground.rgbHex ?? "#ffffff"),
-            "bg": .string(colors?.background.rgbHex ?? "#000000"),
-            "cursor": .string(colors?.cursor.rgbHex ?? "#ffffff"),
-        ]
+        let display = view.coreDisplay(
+            foreground: colors?.foreground.rgbHex ?? "#ffffff",
+            background: colors?.background.rgbHex ?? "#000000",
+            cursor: colors?.cursor.rgbHex ?? "#ffffff",
+            scale: view.window?.backingScaleFactor ?? 2)
         Task { @MainActor in
             defer { self.attaching = false }
             do {
@@ -236,6 +285,12 @@ final class TerminalController: NSObject, TerminalViewDelegate {
                 guard mine == self.generation else { stream.close(); return }
                 // Core repaints the whole screen and history, so the old contents are cleared first.
                 self.view.resetToInitialState()
+                if self.picturesAddress != address {
+                    self.pictures.removeAll()
+                    self.picturesAddress = address
+                    self.view.hasPictures = false
+                }
+                self.replayPictures = true
                 self.stream = stream
                 self.attachedAddress = address
                 self.attachedEpoch = epoch
@@ -266,7 +321,15 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         guard mine == generation else { return }
         switch event {
         case .data(let data):
+            pictures.feed(data)
             view.feed(byteArray: [UInt8](data)[...])
+            view.hasPictures = !pictures.isEmpty
+            // The repaint after an attach names pictures by id but does not carry them.
+            if replayPictures {
+                replayPictures = false
+                let again = pictures.replay()
+                if !again.isEmpty { view.feed(byteArray: [UInt8](again)[...]) }
+            }
             // Credit is returned only after drawing, which is what throttles a flood of output.
             stream?.acknowledge(bytes: data.count)
         case .resize:
@@ -323,6 +386,19 @@ final class TerminalController: NSObject, TerminalViewDelegate {
             menu.addItem(ActionMenuItem(title: action.title, symbol: action.symbol, key: action.key ?? "", shift: action.shift, handler: action.action))
         }
         return menu
+    }
+
+    // MARK: - Pictures
+
+    /// Shows a picture the program drew, large, after a click on it. False when the app did
+    /// not keep that picture, so the click goes on to the terminal.
+    private func showPicture(_ id: UInt32) -> Bool {
+        guard let model, let picture = pictures.picture(placeholderID: id)?.makeImage() else { return false }
+        // Its pixels are taken as screen pixels, so a screenshot shows at the size it had on screen.
+        let scale = view.window?.backingScaleFactor ?? 2
+        let size = NSSize(width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)
+        model.preview(NSImage(cgImage: picture, size: size))
+        return true
     }
 
     // MARK: - Pasting files and images

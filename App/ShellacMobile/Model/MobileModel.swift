@@ -36,6 +36,12 @@ enum MobileSheet: Identifiable, Equatable {
     }
 }
 
+/// A picture from a terminal, shown over the whole screen.
+struct ShownPicture: Identifiable {
+    let id = UUID()
+    var image: UIImage
+}
+
 /// A question the person must answer before something that cannot be undone.
 struct MobileConfirm: Identifiable {
     let id = UUID()
@@ -100,6 +106,8 @@ final class MobileModel: ObservableObject {
     @Published var confirm: MobileConfirm?
     @Published var prompt: MobilePrompt?
     @Published var errorMessage: String?
+    /// The terminal picture shown over the whole screen, if any.
+    @Published var picture: ShownPicture?
     /// The git state of each space's folder, keyed by `machineID|folder`.
     @Published var git: [String: GitStatus] = [:]
     /// The changes and the history of the space whose git sheet is open.
@@ -542,6 +550,13 @@ final class MobileModel: ObservableObject {
         state.focusedPanes[located.tab.id] = paneID
         selection = SpaceRef(machineID: machineID, spaceID: located.space.id)
         sheet = nil
+    }
+
+    /// Shows a picture from a terminal over the whole screen. The keyboard goes away first,
+    /// so it does not cover the picture.
+    func showPicture(_ image: UIImage) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        picture = ShownPicture(image: image)
     }
 
     // MARK: - Seen tracking
