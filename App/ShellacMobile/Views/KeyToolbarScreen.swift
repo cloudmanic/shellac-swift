@@ -23,7 +23,7 @@ struct KeyToolbarScreen: View {
             Section {
                 Toggle("Show Key Toolbar", isOn: $setup.shown)
             } footer: {
-                Text("The toolbar sits under each terminal, and its keys go to the program in it. While the toolbar is hidden, the small arrow at the bottom of the terminal brings it back.")
+                Text("The toolbar sits under each terminal, and its keys go to the program in it. Swipe down on the message box to hide it, and swipe up to bring it back. A tap on the small line above the box does the same.")
             }
             Section {
                 ForEach(setup.buttons) { button in current(button) }
