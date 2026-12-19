@@ -264,9 +264,13 @@ final class KeyToolbarSetup: ObservableObject {
     /// Where the setup is kept on this device.
     private static let buttonsKey = "keyToolbarButtons"
     private static let shownKey = "keyToolbarShown"
+    private static let boxShownKey = "messageBoxShown"
 
     /// True while the toolbar shows. False leaves a small button that brings it back.
     @Published var shown: Bool { didSet { UserDefaults.standard.set(shown, forKey: Self.shownKey) } }
+    /// True while the message box under a terminal shows. False gives its room to the terminal,
+    /// and leaves a small button that brings it back.
+    @Published var boxShown: Bool { didSet { UserDefaults.standard.set(boxShown, forKey: Self.boxShownKey) } }
     /// The buttons, in the order they show.
     @Published var buttons: [ToolbarButton] { didSet { save() } }
 
@@ -281,6 +285,7 @@ final class KeyToolbarSetup: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         shown = defaults.object(forKey: Self.shownKey) as? Bool ?? true
+        boxShown = defaults.object(forKey: Self.boxShownKey) as? Bool ?? true
         if let data = defaults.data(forKey: Self.buttonsKey), let saved = try? JSONDecoder().decode([ToolbarButton].self, from: data) {
             buttons = saved.filter { $0.key != nil || !$0.text.isEmpty }
         } else {
@@ -336,5 +341,22 @@ final class KeyToolbarSetup: ObservableObject {
     func reset() {
         buttons = Self.defaults
         shown = true
+        boxShown = true
+    }
+
+    /// Takes one step toward less room for the terminal (up) or more (down). Under a terminal
+    /// with a message box the steps are: toolbar and box, the box alone, and neither. Without a
+    /// box there are two: the toolbar, and none. Returns false when no step was left.
+    func step(up: Bool, hasBox: Bool) -> Bool {
+        if up {
+            if hasBox, !boxShown { boxShown = true }
+            else if !shown { shown = true }
+            else { return false }
+        } else {
+            if shown { shown = false }
+            else if hasBox, boxShown { boxShown = false }
+            else { return false }
+        }
+        return true
     }
 }

@@ -43,9 +43,12 @@ struct ToolbarTerminal<Box: View>: View {
     @State private var ctrlArmed = false
     @State private var mouseOn = false
 
+    /// True while the pane has a message box but the person has hidden it.
+    private var boxHidden: Bool { input != nil && !setup.boxShown }
+
     /// True when nothing goes under the toolbar, so the toolbar or the terminal reaches the
     /// bottom of the screen.
-    private var bare: Bool { input == nil }
+    private var bare: Bool { input == nil || boxHidden }
 
     var body: some View {
         let controller = model.paneTerminal(machineID: machineID, paneID: paneID)
@@ -58,7 +61,7 @@ struct ToolbarTerminal<Box: View>: View {
                 // free above the home indicator.
                 .overlay(alignment: .bottom) {
                     if handleInTerminal {
-                        ToolbarHandle(shown: false, chevron: true) { setShown($0) }
+                        ToolbarHandle(shown: false, chevron: true, name: boxHidden ? "Message Box" : "Key Toolbar") { step($0) }
                             .padding(.bottom, TerminalSurface.Host.bottomMargin)
                     }
                 }
@@ -75,15 +78,18 @@ struct ToolbarTerminal<Box: View>: View {
                 .ignoresSafeArea(.container, edges: handleInTerminal ? .bottom : [])
             if !handleInTerminal {
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
-                ToolbarHandle(shown: setup.shown, chevron: false) { setShown($0) }
+                ToolbarHandle(shown: setup.shown, chevron: false, name: "Key Toolbar") { step($0) }
                     .background(SwiftUI.Color(theme.interface.content))
             }
             if setup.shown { row(controller) }
-            // A swipe up on the message box brings the toolbar out of it, and a swipe down puts
-            // it away. The swipe works beside taps and typing, which need no movement.
-            box.simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-                if let up = ToolbarHandle.swipe(value) { setShown(up) }
-            })
+            // A swipe up on the message box brings the toolbar out of it. A swipe down puts the
+            // toolbar away, and the next one puts the box away too. The swipe works beside taps
+            // and typing, which need no movement.
+            if !boxHidden {
+                box.simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                    if let up = ToolbarHandle.swipe(value) { step(up) }
+                })
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -237,11 +243,14 @@ struct ToolbarTerminal<Box: View>: View {
         }
     }
 
-    /// Shows or hides the toolbar, with a small tap felt when it changes.
-    private func setShown(_ shown: Bool) {
-        guard setup.shown != shown else { return }
+    /// Shows or hides one more thing under the terminal, with a small tap felt when it changes.
+    /// The box takes its keyboard with it when it goes.
+    private func step(_ up: Bool) {
+        var changed = false
+        withAnimation(.easeOut(duration: 0.2)) { changed = setup.step(up: up, hasBox: input != nil) }
+        guard changed else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation(.easeOut(duration: 0.2)) { setup.shown = shown }
+        if boxHidden { composing?.wrappedValue = false }
     }
 
     /// Opens a pop-up, or closes it when it is open.
@@ -257,7 +266,7 @@ struct ToolbarTerminal<Box: View>: View {
     /// Runs a command from the list. A command that needs more goes where the person types.
     private func run(command: AgentCommand, _ controller: PaneTerminal) {
         if command.needsMore {
-            if let input {
+            if let input, !boxHidden {
                 input.draft = command.text + " "
                 composing?.wrappedValue = true
             } else {
@@ -417,16 +426,18 @@ private final class KeyRepeater: ObservableObject {
     }
 }
 
-/// The grab line that shows and hides the toolbar. It sits on top of the toolbar, or of the
-/// message box while the toolbar is hidden. Under a terminal with no message box it is a small
-/// chevron instead, so it does not look like the home indicator under it.
+/// The grab line that shows and hides the toolbar and the message box. It sits on top of the
+/// toolbar, or of the message box while the toolbar is hidden. With nothing under the terminal
+/// it is a small chevron instead, so it does not look like the home indicator under it.
 private struct ToolbarHandle: View {
     @Environment(\.theme) private var theme
     /// The height of the strip that holds the line.
     static let height: CGFloat = 12
     let shown: Bool
     let chevron: Bool
-    /// Called with true to show the toolbar and false to hide it.
+    /// What a tap shows or hides, for VoiceOver.
+    let name: String
+    /// Called with true to show one more thing and false to hide one.
     let set: (Bool) -> Void
 
     var body: some View {
@@ -446,9 +457,10 @@ private struct ToolbarHandle: View {
             if let up = Self.swipe(value) { set(up) }
         })
         .accessibilityElement()
-        .accessibilityLabel(shown ? "Hide Key Toolbar" : "Show Key Toolbar")
+        .accessibilityLabel(shown ? "Hide \(name)" : "Show \(name)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { set(!shown) }
+        .accessibilityAdjustableAction { set($0 == .increment) }
     }
 
     /// Reads a drag as a swipe: true for up, false for down, nil when it went mostly sideways

@@ -179,11 +179,12 @@ final class DebugBridge {
         case "unfocus":
             if let current { model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).unfocus() }
         case "key-toolbar":
-            // key-toolbar on | off | reset | dump
+            // key-toolbar on | off | box-on | box-off | reset | dump
             let setup = KeyToolbarSetup.shared
             switch rest {
             case "reset": setup.reset()
-            case "dump": say("toolbar shown=\(setup.shown) " + setup.buttons.map { $0.key?.rawValue ?? $0.shortcutTitle }.joined(separator: ","))
+            case "box-on", "box-off": setup.boxShown = rest == "box-on"
+            case "dump": say("toolbar shown=\(setup.shown) box=\(setup.boxShown) " + setup.buttons.map { $0.key?.rawValue ?? $0.shortcutTitle }.joined(separator: ","))
             default: setup.shown = rest == "on"
             }
         case "theme":
