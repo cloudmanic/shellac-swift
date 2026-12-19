@@ -45,6 +45,8 @@ struct SettingsScreen: View {
                 }
                 Section {
                     Toggle("Message Box Under Terminals", isOn: $model.settings.terminalMessageBox)
+                        // Turning the box on should show it, even if a swipe hid it before.
+                        .onChange(of: model.settings.terminalMessageBox) { _, on in if on { KeyToolbarSetup.shared.boxShown = true } }
                     NavigationLink("Key Toolbar") { KeyToolbarScreen() }
                     Toggle("Volume Buttons Show Past Messages", isOn: $volumeKeys)
                         .onChange(of: volumeKeys) { _, _ in VolumeKeys.shared.settingChanged() }
