@@ -128,10 +128,15 @@ final class MobileModel: ObservableObject {
     @Published private(set) var offline = false
     /// The machines whose line dropped more than a moment ago and that the app tries to get back.
     @Published private(set) var reconnecting: Set<String> = []
+    /// The machines whose attempts have failed for more than a moment. A machine stays here
+    /// through each new attempt until one succeeds, so the list does not blink with every try.
+    @Published private(set) var unreachable: Set<String> = []
     /// When the network went away, or nil while there is one.
     private var offlineSince: Date?
     /// When each machine's line dropped, for the machines that are still trying to get it back.
     private var droppedAt: [String: Date] = [:]
+    /// When each machine's attempts started to fail, for the machines not connected since.
+    private var failingSince: [String: Date] = [:]
     /// How long a problem must last before the banner shows it. A line that comes back at
     /// once, as after the app returns to the screen, does not flash a banner.
     private static let bannerDelay: TimeInterval = 2
@@ -204,8 +209,8 @@ final class MobileModel: ObservableObject {
         linesChanged()
     }
 
-    /// Works out what the connection banner shows. A problem shows only once it has lasted
-    /// `bannerDelay`, and goes away as soon as it is over.
+    /// Works out what the connection banner and the spaces list show. A problem shows only
+    /// once it has lasted `bannerDelay`, and goes away as soon as it is over.
     private func linesChanged() {
         let now = Date()
         var dropped: [String: Date] = [:]
@@ -216,10 +221,22 @@ final class MobileModel: ObservableObject {
         droppedAt = dropped
         let shown = Set(dropped.filter { now.timeIntervalSince($0.value) >= Self.bannerDelay }.keys)
         if shown != reconnecting { reconnecting = shown }
+        var failing: [String: Date] = [:]
+        for machine in machines {
+            switch sessions[machine.id]?.phase ?? .idle {
+            case .waiting: failing[machine.id] = failingSince[machine.id] ?? now
+            // A new attempt does not end the trouble; only a connection does.
+            case .connecting: failing[machine.id] = failingSince[machine.id]
+            default: break
+            }
+        }
+        failingSince = failing
+        let down = Set(failing.filter { now.timeIntervalSince($0.value) >= Self.bannerDelay }.keys)
+        if down != unreachable { unreachable = down }
         let showsOffline = offlineSince.map { now.timeIntervalSince($0) >= Self.bannerDelay } ?? false
         if showsOffline != offline { offline = showsOffline }
         // A problem that has not lasted long enough yet is looked at again when it has.
-        if shown.count < dropped.count || (offlineSince != nil && !showsOffline) {
+        if shown.count < dropped.count || down.count < failing.count || (offlineSince != nil && !showsOffline) {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.bannerDelay) { [weak self] in self?.linesChanged() }
         }
     }
@@ -245,6 +262,11 @@ final class MobileModel: ObservableObject {
     /// Tries the machines in the banner again now, instead of waiting for the next attempt.
     func retryLines() {
         for id in reconnecting { sessions[id]?.reconnectNow() }
+    }
+
+    /// Tries one machine again now, instead of waiting for the next attempt.
+    func retry(_ machineID: String) {
+        sessions[machineID]?.reconnectNow()
     }
 
     /// Notes when the app leaves the screen. iOS stops a hidden app after a short time, and
@@ -1126,10 +1148,7 @@ final class MobileModel: ObservableObject {
 
     /// The machines that cannot be reached right now.
     var troubledMachines: [MachineConfig] {
-        machines.filter {
-            if case .waiting = sessions[$0.id]?.phase ?? .idle { return true }
-            return false
-        }
+        machines.filter { unreachable.contains($0.id) }
     }
 
     // MARK: - Agents

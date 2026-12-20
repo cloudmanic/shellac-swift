@@ -247,7 +247,7 @@ final class DebugBridge {
             lines.append("project \(project.name): " + project.spaces.map { "\($0.space.name)(\($0.space.tabs.count) tabs)" }.joined(separator: ", "))
         }
         lines.append("agents=\(model.agents.count) needsYou=\(model.needsYouCount) sheet=\(model.sheet?.id ?? "none")")
-        lines.append("banner offline=\(model.offline) reconnecting=\(model.reconnecting.count)")
+        lines.append("banner offline=\(model.offline) reconnecting=\(model.reconnecting.count) unreachable=\(model.unreachable.count)")
         if let current, let space = model.space(current.ref) {
             let terminal = model.terminal(machineID: current.ref.machineID, paneID: current.pane)
             let grid = model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane).gridSize
