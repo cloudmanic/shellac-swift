@@ -509,3 +509,164 @@ final class ChatRowsTests: XCTestCase {
         XCTAssertNotNil(reader.items.first?.time)
     }
 }
+
+/// Tests for reading a machine's Claude sign-in and the plan limits Anthropic reports.
+final class AgentUsageTests: XCTestCase {
+    /// A home folder with a Claude sign-in in a stand-in keychain and in a file, and stand-in
+    /// `security` and `curl` programs, so the usage script runs without the real ones.
+    private func makeUsageHome(keychain: String?, file: String?) throws -> URL {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("shellac-usage-\(UUID().uuidString)")
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        func tool(_ name: String, _ body: String) throws {
+            let url = bin.appendingPathComponent(name)
+            try ("#!/bin/sh\n" + body).write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        if let keychain {
+            try keychain.write(to: home.appendingPathComponent("keychain.json"), atomically: true, encoding: .utf8)
+            try tool("security", "cat \"$HOME/keychain.json\"\n")
+        } else {
+            try tool("security", "exit 44\n")
+        }
+        if let file { try file.write(to: home.appendingPathComponent(".claude/.credentials.json"), atomically: true, encoding: .utf8) }
+        // Keeps what it was given on its input and on its command line, to check where the
+        // sign-in went, and answers the way Anthropic does.
+        try tool("curl", """
+        cat > "$HOME/curl-input"
+        echo "$@" > "$HOME/curl-args"
+        printf '%s' '{"limits":[{"kind":"session","percent":12,"percent_precise":11.8,"resets_at":"2026-12-20T22:00:00+00:00"}]}'
+        printf '\\n@@status 200\\n'
+        """)
+        try """
+        {
+          "numStartups": 5,
+          "oauthAccount": {
+            "accountUuid": "acct-1",
+            "ccOnboardingFlags": {
+              "seen": true
+            },
+            "emailAddress": "me@example.com",
+            "displayName": "Me",
+            "organizationName": "Me's Organization"
+          },
+          "projects": {
+            "/x": { "emailAddress": "someone-else@example.com" }
+          }
+        }
+        """.write(to: home.appendingPathComponent(".claude.json"), atomically: true, encoding: .utf8)
+        return home
+    }
+
+    /// Runs the usage script in a home folder, the way Core does.
+    private func runUsage(_ home: URL, ask: Bool) throws -> String {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", AgentUsage.script(ask: ask)]
+        process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A stored sign-in in the shape Claude Code writes it, with an MCP sign-in before it.
+    private func login(token: String, expires: Int, account: String) -> String {
+        #"{"mcpOAuth":{"x|1":{"accessToken":"mcp-token","expiresAt":9999999999999}},"claudeAiOauth":{"accessToken":"\#(token)","refreshToken":"r","expiresAt":\#(expires),"scopes":["user:inference"],"subscriptionType":"max","rateLimitTier":"default_claude_max_20x","accountUuid":"\#(account)"}}"#
+    }
+
+    /// The script uses the sign-in that lasts longest, says whose it is, and never prints it.
+    func testUsageScriptPicksTheNewestSignIn() throws {
+        let later = 4_102_444_800_000
+        let home = try makeUsageHome(keychain: login(token: "kc-token", expires: later, account: "acct-1"),
+                                     file: login(token: "file-token", expires: 1_000, account: "acct-old"))
+        defer { try? FileManager.default.removeItem(at: home) }
+        let output = try runUsage(home, ask: false)
+        XCTAssertFalse(output.contains("kc-token"))
+        XCTAssertFalse(output.contains("file-token"))
+        let probe = AgentUsage.parse(output)
+        XCTAssertEqual(probe.state, .found)
+        XCTAssertEqual(probe.account, UsageAccount(id: "acct-1", email: "me@example.com", name: "Me", organization: "Me's Organization", plan: "Max"))
+        XCTAssertEqual(probe.expiresAt, Date(timeIntervalSince1970: Double(later) / 1000))
+
+        // With the file newer, the file's sign-in is the one used.
+        try login(token: "file-token", expires: later + 1, account: "acct-2").write(to: home.appendingPathComponent(".claude/.credentials.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(AgentUsage.parse(try runUsage(home, ask: false)).account?.id, "acct-2")
+    }
+
+    /// Asking sends the sign-in to curl on its input, not on its command line, where other
+    /// people on the machine could see it.
+    func testUsageScriptAsksAnthropic() throws {
+        let home = try makeUsageHome(keychain: nil, file: login(token: "file-token", expires: 4_102_444_800_000, account: "acct-1"))
+        defer { try? FileManager.default.removeItem(at: home) }
+        let output = try runUsage(home, ask: true)
+        XCTAssertFalse(output.contains("file-token"))
+        XCTAssertEqual(AgentUsage.parse(output).state.report?.limits, [
+            UsageLimit(kind: .session, percent: 11.8, resetsAt: ISO8601DateFormatter().date(from: "2026-12-20T22:00:00Z")),
+        ])
+        XCTAssertEqual(try String(contentsOf: home.appendingPathComponent("curl-input"), encoding: .utf8), "Authorization: Bearer file-token\n")
+        XCTAssertFalse(try String(contentsOf: home.appendingPathComponent("curl-args"), encoding: .utf8).contains("file-token"))
+    }
+
+    /// No sign-in, and a sign-in past its time, are told apart, and Anthropic is not asked.
+    func testUsageScriptWithoutAUsableSignIn() throws {
+        let none = try makeUsageHome(keychain: nil, file: nil)
+        defer { try? FileManager.default.removeItem(at: none) }
+        XCTAssertEqual(AgentUsage.parse(try runUsage(none, ask: true)).state, .signedOut)
+
+        let old = try makeUsageHome(keychain: nil, file: login(token: "t", expires: 1_000, account: "acct-1"))
+        defer { try? FileManager.default.removeItem(at: old) }
+        let probe = AgentUsage.parse(try runUsage(old, ask: true))
+        XCTAssertEqual(probe.state, .expired)
+        XCTAssertEqual(probe.account?.id, "acct-1")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.appendingPathComponent("curl-input").path))
+    }
+
+    /// Anthropic's answer: every limit, the model of a weekly one, and the warning levels.
+    func testUsageReport() throws {
+        let answer = #"""
+        {"five_hour":{"utilization":12.0},"limits":[
+          {"kind":"weekly_scoped","percent":0,"percent_precise":0.0,"resets_at":"2026-12-23T11:00:00+00:00","scope":{"model":{"id":null,"display_name":"Fable"}}},
+          {"kind":"session","percent":12,"percent_precise":11.8,"resets_at":"2026-12-20T22:00:00.250+00:00"},
+          {"kind":"weekly_all","percent":33,"percent_precise":32.3,"resets_at":"2026-12-23T11:00:00+00:00"},
+          {"kind":"something_new","percent":5}
+        ],"meter":{"show_from":70.0,"warning":80.0,"critical":95.0}}
+        """#
+        let report = try XCTUnwrap(AgentUsage.parseReport(Data(answer.utf8)))
+        XCTAssertEqual(report.limits.map(\.title), ["5-hour limit", "Weekly · all models", "Weekly · Fable"])
+        XCTAssertEqual(report.limits.map(\.percent), [11.8, 32.3, 0])
+        XCTAssertNotNil(report.limits[0].resetsAt)
+        XCTAssertEqual(report.warning, 80)
+        XCTAssertEqual(report.critical, 95)
+
+        // An answer without the list still gives the limits it has.
+        let older = #"{"five_hour":{"utilization":40,"resets_at":"2026-12-20T22:00:00+00:00"},"seven_day":{"utilization":10},"seven_day_opus":null}"#
+        XCTAssertEqual(AgentUsage.parseReport(Data(older.utf8))?.limits.map(\.kind), [.session, .weekly])
+        XCTAssertNil(AgentUsage.parseReport(Data("{}".utf8)))
+    }
+
+    /// How far through its window a limit is, and the plan's name.
+    func testUsagePaceAndPlan() {
+        let reset = Date(timeIntervalSince1970: 1_000_000)
+        let week = UsageLimit(kind: .weekly, percent: 30, resetsAt: reset)
+        XCTAssertEqual(week.elapsedPercent(at: reset.addingTimeInterval(-3.5 * 86400)), 50)
+        XCTAssertEqual(week.elapsedPercent(at: reset.addingTimeInterval(60)), 100)
+        XCTAssertEqual(UsageLimit(kind: .session, percent: 0, resetsAt: reset).elapsedPercent(at: reset.addingTimeInterval(-5 * 3600)), 0)
+        XCTAssertNil(UsageLimit(kind: .session, percent: 0, resetsAt: nil).elapsedPercent(at: reset))
+
+        XCTAssertEqual(AgentUsage.planName(tier: "default_claude_max_5x", subscription: "max"), "Max")
+        XCTAssertEqual(AgentUsage.planName(tier: "default_claude_max_20x", subscription: nil), "Max")
+        XCTAssertEqual(AgentUsage.planName(tier: nil, subscription: "pro"), "Pro")
+        XCTAssertNil(AgentUsage.planName(tier: "", subscription: nil))
+    }
+
+    /// When Anthropic says no, or cannot be reached, the reason is kept.
+    func testUsageRefused() {
+        let busy = AgentUsage.parse("account a\nexpires 0\n@@usage\n{\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Slow down\"}}\n@@status 429\n")
+        XCTAssertEqual(busy.state, .refused(429, "Slow down"))
+        let offline = AgentUsage.parse("account a\n@@usage\ncurl: (6) Could not resolve host: api.anthropic.com\n@@status 000\n")
+        XCTAssertEqual(offline.state, .unreachable("curl: (6) Could not resolve host: api.anthropic.com"))
+    }
+}

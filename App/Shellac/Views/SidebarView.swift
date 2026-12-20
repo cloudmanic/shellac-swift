@@ -397,7 +397,8 @@ struct UnsortedRow: View {
 }
 
 /// The strip at the bottom of the sidebar: one small Machines button with a menu for each
-/// machine, a notice when a machine's Herdr Core is old, and the gear that opens Settings.
+/// machine and the Agent Usage page, a notice when a machine's Herdr Core is old, and the
+/// gear that opens Settings.
 /// It stays one line high however many machines there are.
 struct MachineStrip: View {
     @EnvironmentObject private var model: AppModel
@@ -436,6 +437,7 @@ struct MachineStrip: View {
             Divider()
             Button("Add Machine…") { model.sheet = .addMachine }
             Button("Machine Settings…") { show("machines") }
+            Button("Agent Usage…") { model.showUsage() }
         } label: {
             HStack(spacing: 7) {
                 Circle()

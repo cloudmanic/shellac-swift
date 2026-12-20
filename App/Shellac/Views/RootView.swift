@@ -88,7 +88,9 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 190, ideal: 240, max: 380)
         } detail: {
             Group {
-                if model.settingsShown {
+                if model.usageShown {
+                    AgentUsageView(usage: model.usage)
+                } else if model.settingsShown {
                     SettingsView()
                 } else if let ref = model.selection {
                     SpaceDetailView(ref: ref, files: model.files, git: model.gitPanel)
@@ -145,13 +147,14 @@ struct RootView: View {
 
     /// The window title: the settings page or the selected space.
     private var title: String {
+        if model.usageShown { return "Agent Usage" }
         if model.settingsShown { return "Settings" }
         return model.selection.flatMap { model.space($0)?.name } ?? "Shellac"
     }
 
     /// The window subtitle: where the space is.
     private var subtitle: String {
-        guard !model.settingsShown, let ref = model.selection, let space = model.space(ref) else { return "" }
+        guard !model.settingsShown, !model.usageShown, let ref = model.selection, let space = model.space(ref) else { return "" }
         let machine = model.machine(ref.machineID)?.name ?? ""
         let folder = space.worktree.map { "⎇ \($0.branch)" } ?? space.cwd
         return model.machines.count > 1 ? "\(machine) · \(folder)" : folder
@@ -167,7 +170,7 @@ struct RootView: View {
                 Label("Files", systemImage: "sidebar.right")
             }
             .help("\(model.state.filePanelVisible ? "Hide Files" : "Show Files")  \(Shortcuts.files.label)")
-            .disabled(model.selection == nil || model.settingsShown)
+            .disabled(model.selection == nil || model.settingsShown || model.usageShown)
         }
     }
 
