@@ -120,12 +120,17 @@ public struct UsageProbe: Equatable, Sendable {
     /// When the machine's sign-in stops working, when it said.
     public var expiresAt: Date?
     public var state: State
+    /// The plan's name from Anthropic's profile of the account, such as "Ultra". Nil when
+    /// the profile was not asked for or did not answer; `account.plan` then has the plan
+    /// the stored sign-in knows, which names only its kind.
+    public var profilePlan: String?
 
     /// Describes what a machine said.
-    public init(account: UsageAccount?, expiresAt: Date?, state: State) {
+    public init(account: UsageAccount?, expiresAt: Date?, state: State, profilePlan: String? = nil) {
         self.account = account
         self.expiresAt = expiresAt
         self.state = state
+        self.profilePlan = profilePlan
     }
 
     /// True when the sign-in can still be used at `now`. A sign-in that gives no time is
@@ -150,7 +155,8 @@ extension UsageProbe.State {
 /// machine asks Anthropic itself and sends back only the account and the numbers.
 public enum AgentUsage {
     /// The shell lines a machine runs. Without `ask`, they only say whose sign-in is there
-    /// and until when; with it, they also ask Anthropic for the numbers.
+    /// and until when; with it, they also ask Anthropic for the numbers and for the account's
+    /// profile, which is the only place that names the plan exactly.
     ///
     /// Claude Code keeps its sign-in in the macOS keychain, in a file, or in both, and only
     /// one of them is current, so the one that lasts longest is used. A keychain that is
@@ -188,33 +194,46 @@ public enum AgentUsage {
         [ "$exp" -eq 0 ] || [ $((exp / 1000)) -gt "$(date +%s)" ] || { echo "state expired"; exit 0; }
         \(ask ? "" : "echo \"state found\"; exit 0")
         command -v curl >/dev/null 2>&1 || { echo "state no-curl"; exit 0; }
-        echo "@@usage"
-        printf 'Authorization: Bearer %s\\n' "$tok" | curl -sS --max-time 20 -H @- -H 'anthropic-beta: oauth-2025-04-20' -w '\\n@@status %{http_code}\\n' https://api.anthropic.com/api/oauth/usage 2>&1
+        ask() { printf 'Authorization: Bearer %s\\n' "$tok" | curl -sS --max-time 20 -H @- -H 'anthropic-beta: oauth-2025-04-20' -w '\\n@@status %{http_code}\\n' "https://api.anthropic.com/api/oauth/$1" 2>&1; }
+        echo "@@usage"; ask usage
+        echo "@@profile"; ask profile
         """
     }
 
-    /// Reads what the script printed.
+    /// Reads what the script printed: `key value` lines, then each answer from Anthropic
+    /// between its `@@name` line and its `@@status` line.
     public static func parse(_ text: String) -> UsageProbe {
         var fields: [String: String] = [:]
-        var body: [Substring] = []
-        var status: Int?
-        var inBody = false
+        var bodies: [String: [Substring]] = [:]
+        var statuses: [String: Int] = [:]
+        var section: String?
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line == "@@usage" { inBody = true; continue }
-            if line.hasPrefix("@@status ") { status = Int(line.dropFirst(9).trimmingCharacters(in: .whitespaces)); inBody = false; continue }
-            if inBody { body.append(line); continue }
+            if line == "@@usage" || line == "@@profile" {
+                section = String(line.dropFirst(2))
+                bodies[section!] = []
+                continue
+            }
+            if line.hasPrefix("@@status ") {
+                if let section { statuses[section] = Int(line.dropFirst(9).trimmingCharacters(in: .whitespaces)) }
+                section = nil
+                continue
+            }
+            if let section { bodies[section, default: []].append(line); continue }
             let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
             guard let key = parts.first, !key.isEmpty else { continue }
             fields[String(key)] = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
         }
         func value(_ key: String) -> String? { fields[key].flatMap { $0.isEmpty ? nil : $0 } }
+        func body(_ name: String) -> String { (bodies[name] ?? []).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
 
+        let profilePlan = statuses["profile"] == 200 ? planName(profile: Data(body("profile").utf8)) : nil
         let account = value("account").map {
             UsageAccount(id: $0, email: value("email"), name: value("name"), organization: value("org"),
-                         plan: planName(tier: value("tier"), subscription: value("plan")))
+                         plan: profilePlan ?? planName(tier: value("tier"), subscription: value("plan")))
         }
         let expiresAt = value("expires").flatMap(Double.init).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
-        let said = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = body("usage")
+        let status = statuses["usage"]
 
         let state: UsageProbe.State
         switch value("state") {
@@ -231,7 +250,7 @@ public enum AgentUsage {
                 state = .unreachable(said.split(separator: "\n").last.map(String.init) ?? "No answer.")
             }
         }
-        return UsageProbe(account: account, expiresAt: expiresAt, state: state)
+        return UsageProbe(account: account, expiresAt: expiresAt, state: state, profilePlan: profilePlan)
     }
 
     /// Reads Anthropic's answer. It names each limit in `limits`; an older answer without
@@ -270,8 +289,18 @@ public enum AgentUsage {
         return UsageReport(limits: limits, warning: number(meter?["warning"]) ?? 75, critical: number(meter?["critical"]) ?? 90)
     }
 
-    /// The plan in words, such as "Max". The size of a Max plan is left out: the machines of
-    /// one account do not agree on it, and the percents already allow for it.
+    /// The plan's name in Anthropic's profile of an account. The profile names some plans,
+    /// such as "Ultra"; for the others its kind, such as `claude_max`, gives the name.
+    public static func planName(profile: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: profile) as? [String: Any],
+              let organization = root["organization"] as? [String: Any] else { return nil }
+        if let name = organization["plan_display_name"] as? String, !name.isEmpty { return name }
+        guard let kind = organization["organization_type"] as? String, kind.hasPrefix("claude_") else { return nil }
+        return planName(tier: nil, subscription: String(kind.dropFirst(7)))
+    }
+
+    /// The plan the stored sign-in knows, such as "Max". It names only the plan's kind, and
+    /// its tier can be older than the plan, so the profile's name is used when there is one.
     public static func planName(tier: String?, subscription: String?) -> String? {
         var plan = subscription ?? ""
         if plan.isEmpty, let tier, let range = tier.range(of: #"claude_[a-z]+"#, options: .regularExpression) {

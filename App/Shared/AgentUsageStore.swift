@@ -72,6 +72,8 @@ final class AgentUsageStore: ObservableObject {
         var info: UsageAccount
         var report: UsageReport? = nil
         var checkedAt: Date? = nil
+        /// The plan's name from Anthropic's profile, kept for the checks where it does not answer.
+        var profilePlan: String? = nil
     }
 
     private var saved = Saved()
@@ -175,7 +177,11 @@ final class AgentUsageStore: ObservableObject {
         var notes: [String: String] = [:]
         for (accountID, answer) in answers {
             var entry = saved.accounts[accountID] ?? SavedAccount(info: answer.probe.account ?? UsageAccount(id: accountID))
-            if let info = answer.probe.account { entry.info = info }
+            if let plan = answer.probe.profilePlan { entry.profilePlan = plan }
+            if var info = answer.probe.account {
+                info.plan = entry.profilePlan ?? info.plan
+                entry.info = info
+            }
             let machine = names[answer.machine] ?? "The machine"
             switch answer.probe.state {
             case .ok(let report):

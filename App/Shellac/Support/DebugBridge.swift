@@ -374,7 +374,7 @@ final class DebugBridge {
             // Writes what the Agent Usage page knows, one account or gap a line.
             let lines = model.usage.accounts.map { account in
                 let limits = account.report?.limits.map { "\($0.title)=\($0.percent)" }.joined(separator: " ") ?? "none"
-                return "account \(account.info.email ?? account.id) [\(account.machines.joined(separator: ","))] \(limits) note=\(account.note ?? "")"
+                return "account \(account.info.email ?? account.id) plan=\(account.info.plan ?? "") [\(account.machines.joined(separator: ","))] \(limits) note=\(account.note ?? "")"
             } + model.usage.gaps.map { "gap \($0.machine) \($0.reason)" }
             try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "open-unsorted":
