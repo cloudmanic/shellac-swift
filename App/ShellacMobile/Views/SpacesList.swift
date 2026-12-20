@@ -72,16 +72,19 @@ struct SpacesList: View {
     /// True while the search box has text. Every project then shows open, so no match hides.
     private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// The projects, with the machines that cannot be reached listed first.
+    /// The projects. A machine that cannot be reached and has no space in the list is listed
+    /// first, since no greyed space tells of it.
     private var list: some View {
-        let shown = ProjectTree.filter(model.projects, query: search)
+        let all = model.projects
+        let shown = ProjectTree.filter(all, query: search)
         return List(selection: Binding(get: { model.selection }, set: { model.selection = $0 })) {
             Section {
                 searchBox(shown)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(SwiftUI.Color.clear)
             }
-            let troubled = model.troubledMachines
+            let listed = Set(all.flatMap { $0.spaces.flatMap { [$0.ref.machineID] + $0.worktrees.map(\.ref.machineID) } })
+            let troubled = model.troubledMachines.filter { !listed.contains($0.id) }
             if !troubled.isEmpty {
                 Section {
                     ForEach(troubled) { machine in
@@ -180,6 +183,8 @@ struct SpacesList: View {
         let shows = width == .regular && model.selection == entry.ref
         return SpaceRow(entry: entry, nested: nested)
             .tag(entry.ref)
+            // A space on a machine that cannot be reached has nothing to show, so it does not open.
+            .selectionDisabled(model.unreachable.contains(entry.ref.machineID))
             .listRowBackground(SwiftUI.Color(theme.interface.elevated).overlay(SwiftUI.Color(theme.interface.selection).opacity(shows ? 1 : 0)))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Delete", systemImage: "trash", role: .destructive) { model.confirmDeleteSpace(entry.ref) }
@@ -252,6 +257,7 @@ private struct SpaceRow: View {
 
     var body: some View {
         let state = model.aggregateState(machineID: entry.ref.machineID, paneIDs: entry.space.paneIDs)
+        let down = model.unreachable.contains(entry.ref.machineID)
         HStack(spacing: 12) {
             if nested {
                 Image(systemName: "arrow.turn.down.right")
@@ -260,17 +266,45 @@ private struct SpaceRow: View {
             }
             StatusDot(state: state, unseen: model.hasUnseen(entry.ref), size: 9)
                 .frame(width: 16)
+                .opacity(down ? 0.4 : 1)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.space.name)
-                    .font(.system(size: theme.metrics.uiFontSize, weight: .medium))
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
-                    .lineLimit(1)
-                detail
+                Group {
+                    Text(entry.space.name)
+                        .font(.system(size: theme.metrics.uiFontSize, weight: .medium))
+                        .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
+                        .lineLimit(1)
+                    detail
+                }
+                .opacity(down ? 0.4 : 1)
+                if down { unreachableLine }
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if down { Button("Retry") { model.retry(entry.ref.machineID) } }
+        }
+    }
+
+    /// The line under a space whose machine cannot be reached, with a button to try again now.
+    /// While an attempt runs, a spinner takes the button's place.
+    private var unreachableLine: some View {
+        let trying = model.session(entry.ref.machineID)?.phase == .connecting
+        return HStack(spacing: 8) {
+            Text("Can't connect right now")
+                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+            if trying {
+                ProgressView().controlSize(.mini)
+            } else {
+                Button("Retry") { model.retry(entry.ref.machineID) }
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+            }
+        }
+        .font(.system(size: theme.metrics.uiFontSize - 3))
+        .frame(height: CGFloat(theme.metrics.uiFontSize) + 2)
     }
 
     /// The line under the name: the machine, then the branch and how far it is from the server.
