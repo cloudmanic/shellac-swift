@@ -532,11 +532,14 @@ final class AgentUsageTests: XCTestCase {
         }
         if let file { try file.write(to: home.appendingPathComponent(".claude/.credentials.json"), atomically: true, encoding: .utf8) }
         // Keeps what it was given on its input and on its command line, to check where the
-        // sign-in went, and answers the way Anthropic does.
+        // sign-in went, and answers each question the way Anthropic does.
         try tool("curl", """
-        cat > "$HOME/curl-input"
-        echo "$@" > "$HOME/curl-args"
-        printf '%s' '{"limits":[{"kind":"session","percent":12,"percent_precise":11.8,"resets_at":"2026-12-20T22:00:00+00:00"}]}'
+        cat >> "$HOME/curl-input"
+        echo "$@" >> "$HOME/curl-args"
+        case "$*" in
+          *oauth/profile*) printf '%s' '{"account":{"email":"me@example.com"},"organization":{"organization_type":"claude_max","plan_display_name":"Ultra"}}' ;;
+          *) printf '%s' '{"limits":[{"kind":"session","percent":12,"percent_precise":11.8,"resets_at":"2026-12-20T22:00:00+00:00"}]}' ;;
+        esac
         printf '\\n@@status 200\\n'
         """)
         try """
@@ -596,17 +599,21 @@ final class AgentUsageTests: XCTestCase {
         XCTAssertEqual(AgentUsage.parse(try runUsage(home, ask: false)).account?.id, "acct-2")
     }
 
-    /// Asking sends the sign-in to curl on its input, not on its command line, where other
-    /// people on the machine could see it.
+    /// Asking gets the numbers and the plan's name from the profile, and sends the sign-in
+    /// to curl on its input, not on its command line, where other people on the machine
+    /// could see it.
     func testUsageScriptAsksAnthropic() throws {
         let home = try makeUsageHome(keychain: nil, file: login(token: "file-token", expires: 4_102_444_800_000, account: "acct-1"))
         defer { try? FileManager.default.removeItem(at: home) }
         let output = try runUsage(home, ask: true)
         XCTAssertFalse(output.contains("file-token"))
-        XCTAssertEqual(AgentUsage.parse(output).state.report?.limits, [
+        let probe = AgentUsage.parse(output)
+        XCTAssertEqual(probe.state.report?.limits, [
             UsageLimit(kind: .session, percent: 11.8, resetsAt: ISO8601DateFormatter().date(from: "2026-12-20T22:00:00Z")),
         ])
-        XCTAssertEqual(try String(contentsOf: home.appendingPathComponent("curl-input"), encoding: .utf8), "Authorization: Bearer file-token\n")
+        XCTAssertEqual(probe.profilePlan, "Ultra")
+        XCTAssertEqual(probe.account?.plan, "Ultra")
+        XCTAssertEqual(try String(contentsOf: home.appendingPathComponent("curl-input"), encoding: .utf8), String(repeating: "Authorization: Bearer file-token\n", count: 2))
         XCTAssertFalse(try String(contentsOf: home.appendingPathComponent("curl-args"), encoding: .utf8).contains("file-token"))
     }
 
@@ -660,6 +667,17 @@ final class AgentUsageTests: XCTestCase {
         XCTAssertEqual(AgentUsage.planName(tier: "default_claude_max_20x", subscription: nil), "Max")
         XCTAssertEqual(AgentUsage.planName(tier: nil, subscription: "pro"), "Pro")
         XCTAssertNil(AgentUsage.planName(tier: "", subscription: nil))
+
+        // The profile's own name wins; without one, its kind names the plan.
+        XCTAssertEqual(AgentUsage.planName(profile: Data(#"{"organization":{"organization_type":"claude_max","plan_display_name":"Ultra"}}"#.utf8)), "Ultra")
+        XCTAssertEqual(AgentUsage.planName(profile: Data(#"{"organization":{"organization_type":"claude_max"}}"#.utf8)), "Max")
+        XCTAssertNil(AgentUsage.planName(profile: Data("{}".utf8)))
+
+        // A profile that did not answer leaves the plan the stored sign-in knows.
+        let probe = AgentUsage.parse("account a\nplan max\n@@usage\n{\"limits\":[{\"kind\":\"weekly_all\",\"percent\":3}]}\n@@status 200\n@@profile\nbusy\n@@status 500\n")
+        XCTAssertNil(probe.profilePlan)
+        XCTAssertEqual(probe.account?.plan, "Max")
+        XCTAssertEqual(probe.state.report?.limits.first?.percent, 3)
     }
 
     /// When Anthropic says no, or cannot be reached, the reason is kept.
