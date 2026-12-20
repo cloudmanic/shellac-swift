@@ -435,9 +435,9 @@ struct MachineStrip: View {
                 }
             }
             Divider()
+            Button("Agent Usage…") { model.showUsage() }
             Button("Add Machine…") { model.sheet = .addMachine }
             Button("Machine Settings…") { show("machines") }
-            Button("Agent Usage…") { model.showUsage() }
         } label: {
             HStack(spacing: 7) {
                 Circle()
