@@ -367,6 +367,16 @@ final class DebugBridge {
         case "settings":
             // Opens the settings page on a tab, the way the sidebar's gear does; "close" shuts it.
             if arg == "close" { model.closeSettings() } else { model.showSettings(arg.isEmpty ? "general" : arg) }
+        case "usage":
+            // Opens the Agent Usage page, the way the Machines menu does; "close" shuts it.
+            if arg == "close" { model.closeUsage() } else { model.showUsage() }
+        case "usage-dump":
+            // Writes what the Agent Usage page knows, one account or gap a line.
+            let lines = model.usage.accounts.map { account in
+                let limits = account.report?.limits.map { "\($0.title)=\($0.percent)" }.joined(separator: " ") ?? "none"
+                return "account \(account.info.email ?? account.id) [\(account.machines.joined(separator: ","))] \(limits) note=\(account.note ?? "")"
+            } + model.usage.gaps.map { "gap \($0.machine) \($0.reason)" }
+            try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "open-unsorted":
             // Opens a terminal that is in no space, the way a click on its row does.
             for machine in model.machines {

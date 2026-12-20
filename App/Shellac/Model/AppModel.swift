@@ -154,6 +154,8 @@ final class AppModel: ObservableObject {
     /// Installs and updates Herdr Core on the machines.
     let cores = CoreManager()
     let links = LinkManager()
+    /// The Claude accounts on the machines and how much of each plan limit they have used.
+    let usage: AgentUsageStore
     /// The identity each machine showed the first time the app signed in to it.
     let hostKeys: KnownHosts
     /// The one-time work to let the app's key into a machine, for the machines where it runs
@@ -177,6 +179,8 @@ final class AppModel: ObservableObject {
     @Published var settingsTab = "general"
     /// True while the settings page fills the right side of the window in place of a space.
     @Published var settingsShown = false
+    /// True while the Agent Usage page fills the right side of the window in place of a space.
+    @Published var usageShown = false
     /// The git state of each space's folder, by machine id and folder.
     @Published var git: [String: GitStatus] = [:]
     /// The sidebar item being dragged, and where it would land if dropped now.
@@ -210,6 +214,7 @@ final class AppModel: ObservableObject {
         self.machines = config.loadMachines()
         self.state = config.loadState()
         self.hostKeys = KnownHosts(url: config.paths.config.appendingPathComponent("known-hosts.json"))
+        self.usage = AgentUsageStore(cache: config.paths.cache)
         applyTheme()
     }
 
@@ -224,6 +229,8 @@ final class AppModel: ObservableObject {
         syncMachines()
         syncProjects()
         for machine in machines where sessions[machine.id] == nil { connect(machine) }
+        usage.source = { [weak self] in (self?.machines ?? [], self?.sessions ?? [:]) }
+        usage.start()
 
         // After sleep every line is dead but may not have noticed, so all are redialed at once.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
@@ -422,7 +429,20 @@ final class AppModel: ObservableObject {
     /// Shows the settings page in the window, on one of its tabs or on the one shown last.
     func showSettings(_ tab: String? = nil) {
         if let tab { settingsTab = tab }
+        usageShown = false
         settingsShown = true
+    }
+
+    /// Shows the Agent Usage page in the window.
+    func showUsage() {
+        settingsShown = false
+        usageShown = true
+    }
+
+    /// Puts the space back where the Agent Usage page was.
+    func closeUsage() {
+        usageShown = false
+        focusCurrentTerminal()
     }
 
     /// Puts the space back where the settings page was.
@@ -434,6 +454,7 @@ final class AppModel: ObservableObject {
     /// Brings a space to the front. A space chosen while the settings page shows replaces it.
     func select(_ ref: SpaceRef) {
         settingsShown = false
+        usageShown = false
         state.selectedMachineID = ref.machineID
         state.selectedSpaceID = ref.spaceID
         focusCurrentTerminal()
@@ -535,6 +556,7 @@ final class AppModel: ObservableObject {
               let paneID = terminal.labels?[LayoutLabels.pane],
               let located = stores[machineID]?.document.location(ofPane: paneID) else { return }
         settingsShown = false
+        usageShown = false
         state.selectedMachineID = machineID
         state.selectedSpaceID = located.space.id
         state.selectedTabs["\(machineID)/\(located.space.id)"] = located.tab.id
