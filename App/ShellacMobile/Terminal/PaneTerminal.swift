@@ -90,6 +90,8 @@ final class PaneTerminal: NSObject, TerminalViewDelegate, UIGestureRecognizerDel
     private var picturesAddress: String?
     /// True from an attach until its repaint arrives, when the kept pictures are drawn again.
     private var replayPictures = false
+    /// The full-size pictures pasted here, since the program draws only small copies of them.
+    private let pasted = PastedPictures()
     /// The tap that opens a picture large.
     private var pictureTap: UITapGestureRecognizer?
 
@@ -253,6 +255,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate, UIGestureRecognizerDel
                 self.view.resetToInitialState()
                 if self.picturesAddress != address {
                     self.pictures.removeAll()
+                    self.pasted.removeAll()
                     self.picturesAddress = address
                 }
                 self.replayPictures = !typing
@@ -386,6 +389,7 @@ final class PaneTerminal: NSObject, TerminalViewDelegate, UIGestureRecognizerDel
     private func pastePictures(_ pictures: [UIImage]) {
         guard let session = model?.session(machineID), let address = attachedAddress else { return }
         let files = pictures.compactMap { ChatAttachment.make(image: $0) }
+        for file in files { pasted.add(file.data) }
         Task { @MainActor in
             for file in files {
                 guard let path = try? await session.putFile(terminal: address, name: file.name, data: file.data) else { continue }
@@ -425,10 +429,12 @@ final class PaneTerminal: NSObject, TerminalViewDelegate, UIGestureRecognizerDel
         return view.pictureID(column: cell.column, row: cell.row)
     }
 
-    /// Opens a tapped picture over the whole screen.
+    /// Opens a tapped picture over the whole screen: the full-size original when it was
+    /// pasted here, else the small copy the program drew.
     @objc private func tappedPicture(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended, let id = pictureID(at: recognizer.location(in: view)),
-              let picture = pictures.picture(placeholderID: id)?.makeImage() else { return }
+              let drawn = pictures.picture(placeholderID: id)?.makeImage() else { return }
+        let picture = pasted.original(of: drawn) ?? drawn
         model?.showPicture(UIImage(cgImage: picture, scale: view.window?.screen.scale ?? 3, orientation: .up))
     }
 

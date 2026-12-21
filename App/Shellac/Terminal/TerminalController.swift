@@ -176,6 +176,8 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     private var picturesAddress: String?
     /// True from an attach until its repaint arrives, when the kept pictures are drawn again.
     private var replayPictures = false
+    /// The full-size pictures pasted here, since the program draws only small copies of them.
+    private let pasted = PastedPictures()
 
     /// Creates the view for a pane. Nothing is attached until `sync()` finds a terminal.
     init(model: AppModel, machineID: String, paneID: String) {
@@ -198,7 +200,10 @@ final class TerminalController: NSObject, TerminalViewDelegate {
             self.stream?.setFocus(true)
         }
         view.onMenu = { [weak self] in self?.menu() }
-        view.onPasteImage = { [weak self] data in self?.upload(name: "pasted-image.png", data: data) }
+        view.onPasteImage = { [weak self] data in
+            self?.pasted.add(data)
+            self?.upload(name: "pasted-image.png", data: data)
+        }
         view.onPasteFiles = { [weak self] urls in self?.pasteFiles(urls) }
         view.onPictureClick = { [weak self] id in self?.showPicture(id) ?? false }
         view.onMoveToWindow = { [weak self] in
@@ -287,6 +292,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
                 self.view.resetToInitialState()
                 if self.picturesAddress != address {
                     self.pictures.removeAll()
+                    self.pasted.removeAll()
                     self.picturesAddress = address
                     self.view.hasPictures = false
                 }
@@ -390,10 +396,12 @@ final class TerminalController: NSObject, TerminalViewDelegate {
 
     // MARK: - Pictures
 
-    /// Shows a picture the program drew, large, after a click on it. False when the app did
+    /// Shows a picture the program drew, large, after a click on it: the full-size original
+    /// when it was pasted here, else the small copy the program drew. False when the app did
     /// not keep that picture, so the click goes on to the terminal.
     private func showPicture(_ id: UInt32) -> Bool {
-        guard let model, let picture = pictures.picture(placeholderID: id)?.makeImage() else { return false }
+        guard let model, let drawn = pictures.picture(placeholderID: id)?.makeImage() else { return false }
+        let picture = pasted.original(of: drawn) ?? drawn
         // Its pixels are taken as screen pixels, so a screenshot shows at the size it had on screen.
         let scale = view.window?.backingScaleFactor ?? 2
         let size = NSSize(width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)
@@ -429,6 +437,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     private func pasteFiles(_ urls: [URL]) {
         guard let model else { return }
         let isLocal = model.machine(machineID)?.isLocal == true
+        for url in urls { pasted.add(contentsOf: url) }
         Task { @MainActor in
             for (index, url) in urls.enumerated() {
                 if index > 0 { try? await Task.sleep(nanoseconds: 700_000_000) }
