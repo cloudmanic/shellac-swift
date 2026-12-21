@@ -11,12 +11,17 @@ import SwiftUI
 
 /// One thing the command palette can do.
 struct PaletteItem: Identifiable {
-    let id = UUID()
     var title: String
     var subtitle: String = ""
     var symbol: String
     var shortcut: String = ""
+    /// Tells the item apart when its title does not, such as two spaces with the same name.
+    var key: String?
     var action: () -> Void
+
+    /// The same every time the list is built. A new id on each build lets the list keep a
+    /// row drawn for an item that is no longer there.
+    var id: String { key ?? title }
 }
 
 extension AppModel {
@@ -43,6 +48,8 @@ extension AppModel {
             ]
         }
         items += [
+            // The words beside the title let a search for "pull" or "push" find it too.
+            PaletteItem(title: "Update All Main Branches", subtitle: "Pull and push every space on main", symbol: "arrow.triangle.2.circlepath", shortcut: Shortcuts.updateMain.label) { self.updateAllMainBranches() },
             PaletteItem(title: "New Space…", symbol: "square.stack.3d.up", shortcut: Shortcuts.newSpace.label) { self.sheet = .newSpace(project: nil) },
             PaletteItem(title: "New Project…", symbol: "folder.badge.plus") {
                 self.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { self.createProject($0) })
@@ -64,7 +71,8 @@ extension AppModel {
                     items.append(PaletteItem(
                         title: "Go to \(prefix)\(item.space.name)",
                         subtitle: machines.count > 1 ? item.machineName : "",
-                        symbol: item.space.worktree == nil ? "arrow.right.square" : "arrow.triangle.branch"
+                        symbol: item.space.worktree == nil ? "arrow.right.square" : "arrow.triangle.branch",
+                        key: "space \(item.ref.machineID)/\(item.ref.spaceID)"
                     ) { self.select(item.ref) })
                 }
             }
@@ -112,7 +120,6 @@ struct CommandPalette: View {
                         LazyVStack(spacing: 1) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 row(item, selected: index == highlighted)
-                                    .id(index)
                                     .onTapGesture {
                                         highlighted = index
                                         run(items)
@@ -125,7 +132,9 @@ struct CommandPalette: View {
                         .padding(6)
                     }
                     .frame(maxHeight: 340)
-                    .onChange(of: highlighted) { _, new in proxy.scrollTo(new) }
+                    .onChange(of: highlighted) { _, new in
+                        if items.indices.contains(new) { proxy.scrollTo(items[new].id) }
+                    }
                 }
             }
             .frame(width: 560)

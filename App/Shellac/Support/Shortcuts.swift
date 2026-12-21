@@ -47,6 +47,7 @@ enum Shortcuts {
     static let changes = KeyboardShortcut("g", modifiers: [.command, .shift])
     static let history = KeyboardShortcut("y", modifiers: [.command, .shift])
     static let sync = KeyboardShortcut("s", modifiers: [.command, .shift])
+    static let updateMain = KeyboardShortcut("u", modifiers: [.command, .shift])
 
     /// The key that brings a tab of the front space forward, from 1 to 9.
     static func tab(_ number: Int) -> KeyboardShortcut {
