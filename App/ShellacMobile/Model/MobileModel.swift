@@ -17,6 +17,7 @@ import UIKit
 enum MobileSheet: Identifiable, Equatable {
     case settings
     case agents
+    case usage
     case newSpace(project: String?)
     case addMachine
     case machine(String)
@@ -27,6 +28,7 @@ enum MobileSheet: Identifiable, Equatable {
         switch self {
         case .settings: return "settings"
         case .agents: return "agents"
+        case .usage: return "usage"
         case .newSpace: return "newSpace"
         case .addMachine: return "addMachine"
         case .machine(let id): return "machine-\(id)"
@@ -114,6 +116,8 @@ final class MobileModel: ObservableObject {
     let gitPanel = GitPanel()
     /// The file tree and the open file of the space whose files sheet is open.
     let files = FilePanel()
+    /// The Claude accounts on the machines, and how much of each plan limit is used.
+    let usage: AgentUsageStore
     /// The machines that get Herdr Core installed right now.
     @Published private(set) var installingCore: Set<String> = []
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a way to
@@ -173,6 +177,7 @@ final class MobileModel: ObservableObject {
         machines = config.loadMachines().filter { !$0.isLocal }
         state = config.loadState()
         hostKeys = KnownHosts(url: config.paths.config.appendingPathComponent("known-hosts.json"))
+        usage = AgentUsageStore(cache: config.paths.cache)
         if firstRun { config.save(loaded) }
         applyTheme()
     }
@@ -186,6 +191,8 @@ final class MobileModel: ObservableObject {
         syncMachines()
         syncProjects()
         for machine in machines where sessions[machine.id] == nil { connect(machine) }
+        usage.source = { [weak self] in (self?.machines ?? [], self?.sessions ?? [:]) }
+        usage.start()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let signature = "\(path.status)-\(path.availableInterfaces.map(\.name).joined(separator: ","))"
             Task { @MainActor in self?.networkChanged(signature: signature, usable: path.status == .satisfied) }
