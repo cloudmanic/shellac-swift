@@ -43,13 +43,14 @@ extension AppModel {
             ]
         }
         items += [
+            // The words beside the title let a search for "pull" or "push" find it too.
+            PaletteItem(title: "Update All Main Branches", subtitle: "Pull and push every space on main", symbol: "arrow.triangle.2.circlepath", shortcut: Shortcuts.updateMain.label) { self.updateAllMainBranches() },
             PaletteItem(title: "New Space…", symbol: "square.stack.3d.up", shortcut: Shortcuts.newSpace.label) { self.sheet = .newSpace(project: nil) },
             PaletteItem(title: "New Project…", symbol: "folder.badge.plus") {
                 self.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { self.createProject($0) })
             },
             PaletteItem(title: "Add Machine…", symbol: "server.rack") { self.sheet = .addMachine },
             PaletteItem(title: "Reconnect All Machines", symbol: "arrow.clockwise", shortcut: Shortcuts.reconnect.label) { self.sessions.values.forEach { $0.forceReconnect() } },
-            PaletteItem(title: "Update All Main Branches", symbol: "arrow.triangle.2.circlepath", shortcut: Shortcuts.updateMain.label) { self.updateAllMainBranches() },
             PaletteItem(title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: Shortcuts.shortcuts.label) { self.sheet = .shortcuts },
             PaletteItem(title: "Appearance: System", symbol: "circle.lefthalf.filled") { self.settings.themeMode = ThemeMode.system.rawValue },
             PaletteItem(title: "Appearance: Light", symbol: "sun.max") { self.settings.themeMode = ThemeMode.light.rawValue },

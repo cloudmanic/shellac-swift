@@ -426,7 +426,7 @@ struct UnsortedRow: View {
 }
 
 /// The strip at the bottom of the sidebar: one small Machines button with a menu for each
-/// machine and the Agent Usage page, a notice when a machine's Herdr Core is old, and the
+/// machine, the Agent Usage page and the update of every main branch, a notice when a machine's Herdr Core is old, and the
 /// gear that opens Settings.
 /// It stays one line high however many machines there are.
 struct MachineStrip: View {
@@ -465,6 +465,9 @@ struct MachineStrip: View {
             }
             Divider()
             Button("Agent Usage…") { model.showUsage() }
+            Button(model.updatingMain ? "Updating Main Branches…" : "Update All Main Branches") { model.updateAllMainBranches() }
+                .disabled(model.updatingMain)
+            Divider()
             Button("Add Machine…") { model.sheet = .addMachine }
             Button("Machine Settings…") { show("machines") }
         } label: {
@@ -575,8 +578,7 @@ struct MachineStrip: View {
 }
 
 /// The line at the top of the sidebar: a box that narrows the list to the projects and spaces
-/// whose names match, a button that updates every main branch, and a plus button that makes
-/// a new project.
+/// whose names match, and a plus button that makes a new project.
 struct SidebarSearchBar: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
@@ -611,16 +613,6 @@ struct SidebarSearchBar: View {
             .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Search projects and spaces")
-            if model.updatingMain {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: 28, height: 28)
-                    .help("Updating main branches…")
-            } else {
-                IconButton(symbol: "arrow.triangle.2.circlepath", help: "Update All Main Branches  \(Shortcuts.updateMain.label)", size: 28) {
-                    model.updateAllMainBranches()
-                }
-            }
             IconButton(symbol: "plus", help: "New Project", size: 28) {
                 model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
             }
