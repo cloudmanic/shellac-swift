@@ -152,9 +152,10 @@ final class DebugBridge {
         case "rename-tab": if let ref = model.selection, let tab = model.selectedTab(in: ref) { model.renameTab(tab.id, in: ref, to: arg) }
         case "paste-image":
             // Runs the same path as pasting a picture, without touching the real clipboard.
+            // The argument, when given, is a picture file to paste instead of a blank one.
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
                 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-                if let data = rep?.representation(using: .png, properties: [:]) {
+                if let data = arg.isEmpty ? rep?.representation(using: .png, properties: [:]) : FileManager.default.contents(atPath: arg) {
                     model.controller(machineID: ref.machineID, paneID: pane).view.onPasteImage?(data)
                 }
             }
