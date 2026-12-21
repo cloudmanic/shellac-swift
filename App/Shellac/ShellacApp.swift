@@ -160,6 +160,9 @@ struct AppCommands: Commands {
             Button("Pull, Rebase and Push") { model.syncSelectedSpace() }
                 .keyboardShortcut(Shortcuts.sync)
                 .disabled(model.selection.flatMap { model.gitStatus($0) } == nil)
+            Button("Update All Main Branches") { model.updateAllMainBranches() }
+                .keyboardShortcut(Shortcuts.updateMain)
+                .disabled(model.updatingMain)
             if model.settings.showAgentsInbox {
                 Button("Agents") { model.inboxVisible.toggle() }
                     .keyboardShortcut(Shortcuts.agents)

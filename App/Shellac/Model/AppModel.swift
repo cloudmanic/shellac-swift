@@ -183,6 +183,13 @@ final class AppModel: ObservableObject {
     @Published var usageShown = false
     /// The git state of each space's folder, by machine id and folder.
     @Published var git: [String: GitStatus] = [:]
+    /// Where each checkout is in the current or last run that updates every main branch,
+    /// by machine id and folder.
+    @Published var mainUpdates: [String: MainUpdateProgress] = [:]
+    /// True while every main branch is being updated.
+    @Published var updatingMain = false
+    /// How the last update of every main branch went, until it is closed.
+    @Published var mainUpdateNote: MainUpdateNote?
     /// The sidebar item being dragged, and where it would land if dropped now.
     @Published var sidebarDrag: SidebarItem?
     @Published var sidebarDrop: SidebarDrop?

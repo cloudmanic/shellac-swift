@@ -51,6 +51,32 @@ struct GitDrift: View {
     }
 }
 
+/// What the update of every main branch is doing to a space: a spinner while it waits or
+/// runs, and a warning when it had a conflict or could not update. The warning's tooltip
+/// says why.
+struct MainUpdateMark: View {
+    @Environment(\.theme) private var theme
+    let progress: MainUpdateProgress
+
+    var body: some View {
+        switch progress {
+        case .waiting, .working:
+            ProgressView()
+                .controlSize(.mini)
+                .scaleEffect(0.7)
+                .frame(width: 12, height: 12)
+                .help(progress == .working ? "Updating from the server…" : "Waiting its turn to update…")
+        case .finished(let result) where result.needsLook:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(SwiftUI.Color(theme.status.error))
+                .help(result.summary)
+        case .finished:
+            EmptyView()
+        }
+    }
+}
+
 /// One space (or worktree) row in the sidebar.
 struct SpaceRow: View {
     @EnvironmentObject private var model: AppModel
@@ -68,6 +94,7 @@ struct SpaceRow: View {
         let state = model.aggregateState(machineID: entry.ref.machineID, paneIDs: entry.space.paneIDs)
         let offline = model.session(entry.ref.machineID)?.phase != .connected
         let git = model.gitStatus(entry.ref)
+        let update = model.mainUpdate(entry.ref)
         // The machine is named only when there is more than one, to keep rows quiet.
         let machine = model.machines.count > 1 && !isWorktree ? entry.machineName : nil
         HStack(spacing: 8) {
@@ -102,6 +129,7 @@ struct SpaceRow: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             GitDrift(status: git).layoutPriority(2)
+                            if let update { MainUpdateMark(progress: update) }
                         }
                     }
                     .font(.system(size: theme.metrics.uiFontSize - 1))
@@ -111,6 +139,7 @@ struct SpaceRow: View {
             Spacer(minLength: 4)
             if isWorktree, let git {
                 GitDrift(status: git).font(.system(size: theme.metrics.uiFontSize - 1))
+                if let update { MainUpdateMark(progress: update) }
             }
             if offline {
                 Image(systemName: "bolt.slash")
@@ -546,7 +575,8 @@ struct MachineStrip: View {
 }
 
 /// The line at the top of the sidebar: a box that narrows the list to the projects and spaces
-/// whose names match, and a plus button that makes a new project.
+/// whose names match, a button that updates every main branch, and a plus button that makes
+/// a new project.
 struct SidebarSearchBar: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
@@ -581,12 +611,67 @@ struct SidebarSearchBar: View {
             .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Search projects and spaces")
+            if model.updatingMain {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 28, height: 28)
+                    .help("Updating main branches…")
+            } else {
+                IconButton(symbol: "arrow.triangle.2.circlepath", help: "Update All Main Branches  \(Shortcuts.updateMain.label)", size: 28) {
+                    model.updateAllMainBranches()
+                }
+            }
             IconButton(symbol: "plus", help: "New Project", size: 28) {
                 model.sheet = .textPrompt(TextPrompt(title: "New Project", placeholder: "Project name", confirm: "Create") { model.createProject($0) })
             }
         }
         .padding(.horizontal, 8)
         .padding(.top, 8)
+    }
+}
+
+/// The line under the search box while every main branch is updated, and afterwards how it
+/// went. A note with a problem stays until it is closed; the rows with the problem carry a
+/// warning whose tooltip says why.
+struct MainUpdateBanner: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if model.updatingMain || model.mainUpdateNote != nil {
+            HStack(alignment: .top, spacing: 8) {
+                if model.updatingMain {
+                    ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+                    Text("Updating main branches…")
+                } else if let note = model.mainUpdateNote {
+                    Image(systemName: note.problem ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(SwiftUI.Color(note.problem ? theme.status.error : theme.status.done))
+                        .frame(width: 14, height: 14)
+                    Text(note.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if !model.updatingMain {
+                    Button { model.closeMainUpdateNote() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
+                            .frame(width: 14, height: 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close")
+                }
+            }
+            .font(.system(size: theme.metrics.uiFontSize - 1.5))
+            .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(SwiftUI.Color(theme.interface.hover), in: RoundedRectangle(cornerRadius: theme.metrics.smallCornerRadius + 1))
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -606,6 +691,7 @@ struct SidebarView: View {
                 model.select(first.ref)
                 search = ""
             }
+            MainUpdateBanner()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { project in

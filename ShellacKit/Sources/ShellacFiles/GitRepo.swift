@@ -648,7 +648,7 @@ public struct GitRepo {
     }
 
     /// Runs a script that changes the checkout and reports how it ended, in git's own words.
-    private func act(_ script: String, timeout: Double = 180) async -> GitOutcome {
+    func act(_ script: String, timeout: Double = 180) async -> GitOutcome {
         guard let result = try? await session.exec(line: script, timeout: timeout) else {
             return GitOutcome(succeeded: false, message: "This machine is not connected.")
         }

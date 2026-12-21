@@ -86,6 +86,7 @@ struct ShortcutGroup: Identifiable {
             ShortcutRow("Show Changes", Shortcuts.changes),
             ShortcutRow("Show History", Shortcuts.history),
             ShortcutRow("Pull, Rebase and Push", Shortcuts.sync),
+            ShortcutRow("Update All Main Branches", Shortcuts.updateMain),
             ShortcutRow("Commit the Message", keys: "⌘↩"),
             ShortcutRow("Back", keys: "esc"),
         ]),

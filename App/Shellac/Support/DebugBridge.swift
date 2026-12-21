@@ -263,6 +263,11 @@ final class DebugBridge {
         case "git-push": model.gitPanel.push()
         case "git-pull": model.gitPanel.pull()
         case "git-sync": model.syncSelectedSpace()
+        case "git-update-main": model.updateAllMainBranches()
+        case "git-update-main-dump":
+            // Writes how each checkout ended in the last update of every main branch, and the note.
+            let lines = model.mainUpdates.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" } + ["note: \(model.mainUpdateNote?.text ?? "none")"]
+            try? lines.joined(separator: "\n").write(toFile: arg, atomically: true, encoding: .utf8)
         case "git-fetch": model.gitPanel.fetch()
         case "git-rebase": model.gitPanel.rebase(onto: arg)
         case "git-continue": model.gitPanel.continueRebase()

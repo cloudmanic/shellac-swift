@@ -273,6 +273,93 @@ final class GitTests: XCTestCase {
         XCTAssertEqual(GitScripts.parseLog(try sh(GitScripts.log(folder: path("one"), skip: 0)).out).commits.map(\.subject), ["Our change", "Their change", "First commit"])
     }
 
+    /// Runs the main-branch update on a checkout and reads how it ended, the way the app does.
+    private func updateMain(_ name: String) throws -> MainUpdateResult {
+        let ran = try sh(MainUpdate.script(folder: path(name)))
+        return MainUpdate.parse(GitOutcome(succeeded: ran.code == 0, message: ran.out.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
+    /// Makes a second clone named `two` and pushes one commit from it that changes `file`.
+    private func pushFromSecondClone(file: String, text: String) throws {
+        try sh("cd '\(root.path)' && git clone -q server.git two 2>/dev/null && cd two && git checkout -q main 2>/dev/null && printf '\(text)\\n' > \(file) && git add -A && git commit -q -m 'Their change' && git push -q 2>/dev/null")
+    }
+
+    /// The id of a checkout's last commit.
+    private func head(_ name: String) throws -> String {
+        try sh("cd '\(path(name))' && git rev-parse HEAD").out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A main branch behind the server with a commit of its own and uncommitted work: the
+    /// server's commit comes in, ours goes up, and the uncommitted work stays.
+    func testUpdateMainPullsAndPushes() throws {
+        try makeClone()
+        try pushFromSecondClone(file: "later.txt", text: "theirs")
+        try sh("cd '\(path("one"))' && printf 'ours\\n' > mine.txt && git add -A && git commit -q -m 'Our change' && printf 'draft\\n' > keep.txt")
+
+        XCTAssertEqual(try updateMain("one"), .updated(pulled: 1, pushed: 1))
+        let snapshot = try XCTUnwrap(GitScripts.parseStatus(try sh(GitScripts.status(folder: path("one"))).out))
+        XCTAssertEqual(snapshot.ahead, 0)
+        XCTAssertEqual(snapshot.behind, 0)
+        XCTAssertEqual(snapshot.changes.map(\.path), ["keep.txt"])
+        XCTAssertEqual(GitScripts.parseLog(try sh(GitScripts.log(folder: path("one"), skip: 0)).out).commits.map(\.subject), ["Our change", "Their change", "First commit"])
+        XCTAssertEqual(try updateMain("one"), .updated(pulled: 0, pushed: 0))
+    }
+
+    /// A commit here that clashes with the server's: the rebase is given up and the branch
+    /// is where it was, with nothing pushed.
+    func testUpdateMainConflictIsPutBack() throws {
+        try makeClone()
+        try pushFromSecondClone(file: "keep.txt", text: "theirs")
+        try sh("cd '\(path("one"))' && printf 'ours\\n' > keep.txt && git commit -q -am 'Our change'")
+        let before = try head("one")
+
+        XCTAssertEqual(try updateMain("one"), .conflict)
+        XCTAssertEqual(try head("one"), before)
+        let snapshot = try XCTUnwrap(GitScripts.parseStatus(try sh(GitScripts.status(folder: path("one"))).out))
+        XCTAssertNil(snapshot.operation)
+        XCTAssertEqual(snapshot.changes, [])
+        XCTAssertEqual(snapshot.ahead, 1)
+        XCTAssertEqual(snapshot.behind, 1)
+    }
+
+    /// Uncommitted work that clashes with the server's commit: git would leave conflict
+    /// marks and keep the work in the stash, so the branch is put back and the work restored.
+    func testUpdateMainUncommittedClashIsPutBack() throws {
+        try makeClone()
+        try pushFromSecondClone(file: "keep.txt", text: "theirs")
+        try sh("cd '\(path("one"))' && printf 'mine\\n' > keep.txt")
+        let before = try head("one")
+
+        XCTAssertEqual(try updateMain("one"), .conflict)
+        XCTAssertEqual(try head("one"), before)
+        XCTAssertEqual(try sh("cat '\(path("one"))/keep.txt'").out, "mine\n")
+        XCTAssertEqual(try sh("cd '\(path("one"))' && git stash list").out, "")
+        let snapshot = try XCTUnwrap(GitScripts.parseStatus(try sh(GitScripts.status(folder: path("one"))).out))
+        XCTAssertEqual(snapshot.changes.map(\.kind), [.modified])
+    }
+
+    /// Only main and master are touched, and only when they follow a branch on the server.
+    func testUpdateMainSkips() throws {
+        try makeClone()
+        try pushFromSecondClone(file: "later.txt", text: "theirs")
+        try sh("cd '\(path("one"))' && git checkout -q -b work")
+        let before = try head("one")
+        XCTAssertEqual(try updateMain("one"), .skipped("It is not on main or master."))
+        XCTAssertEqual(try head("one"), before)
+
+        try sh("cd '\(root.path)' && git init -q solo && cd solo && git checkout -q -b master 2>/dev/null; git commit -q --allow-empty -m 'Only here'")
+        XCTAssertEqual(try updateMain("solo"), .skipped("The branch is not on the server."))
+        XCTAssertEqual(try updateMain("missing"), .failed("This folder could not be opened."))
+    }
+
+    /// What the update script printed is read into a result, with git's words kept for a failure.
+    func testUpdateMainParse() {
+        XCTAssertEqual(MainUpdate.parse(GitOutcome(succeeded: true, message: "SHUP\tdone\t2\t0")), .updated(pulled: 2, pushed: 0))
+        XCTAssertEqual(MainUpdate.parse(GitOutcome(succeeded: false, message: "fatal: could not read from remote")), .failed("fatal: could not read from remote"))
+        XCTAssertEqual(MainUpdate.parse(GitOutcome(succeeded: false, message: "! [rejected] main -> main\nSHUP\tfail\tThe push did not go through.")), .failed("The push did not go through.\n! [rejected] main -> main"))
+        XCTAssertEqual(MainUpdateResult.updated(pulled: 1, pushed: 3).summary, "Pulled 1 commit and pushed 3 commits.")
+    }
+
     /// Names that go into a shell line are checked first.
     func testNames() {
         XCTAssertTrue(GitScripts.isHash("0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"))

@@ -49,6 +49,7 @@ extension AppModel {
             },
             PaletteItem(title: "Add Machine…", symbol: "server.rack") { self.sheet = .addMachine },
             PaletteItem(title: "Reconnect All Machines", symbol: "arrow.clockwise", shortcut: Shortcuts.reconnect.label) { self.sessions.values.forEach { $0.forceReconnect() } },
+            PaletteItem(title: "Update All Main Branches", symbol: "arrow.triangle.2.circlepath", shortcut: Shortcuts.updateMain.label) { self.updateAllMainBranches() },
             PaletteItem(title: "Keyboard Shortcuts", symbol: "keyboard", shortcut: Shortcuts.shortcuts.label) { self.sheet = .shortcuts },
             PaletteItem(title: "Appearance: System", symbol: "circle.lefthalf.filled") { self.settings.themeMode = ThemeMode.system.rawValue },
             PaletteItem(title: "Appearance: Light", symbol: "sun.max") { self.settings.themeMode = ThemeMode.light.rawValue },
