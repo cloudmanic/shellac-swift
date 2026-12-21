@@ -53,6 +53,13 @@ public final class LayoutStore: ObservableObject {
         }
     }
 
+    /// Shows a copy kept on this device until the first read from Core replaces it, so a
+    /// machine's spaces can be listed while it cannot be reached.
+    public func restore(_ saved: LayoutDocument) {
+        guard !loaded, pending.isEmpty else { return }
+        document = saved
+    }
+
     /// Reads the document from Core. A copy that is not newer than ours is ignored, because
     /// Core also sends a change event for our own writes.
     public func load() async {

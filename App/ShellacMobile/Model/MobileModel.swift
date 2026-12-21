@@ -312,6 +312,7 @@ final class MobileModel: ObservableObject {
             return SSHTransport(login: login, command: CoreCommand.connectLine(session: machine.session), hostKeys: self.hostKeys)
         }
         let store = LayoutStore(session: session)
+        if let saved = savedLayout(machine.id) { store.restore(saved) }
         sessions[machine.id] = session
         stores[machine.id] = store
 
@@ -354,8 +355,35 @@ final class MobileModel: ObservableObject {
         session.notices.sink { [weak self] notice in
             Task { @MainActor in self?.handle(notice, machineID: machine.id) }
         }.store(in: &bag)
+        // Each copy read from Core is kept, so the spaces still show after a restart that
+        // cannot reach the machine.
+        store.$document.dropFirst()
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self, weak store] document in
+                guard let self, let store, store.loaded else { return }
+                self.saveLayout(document, machineID: machine.id)
+            }.store(in: &bag)
         cancellables[machine.id] = bag
         session.start()
+    }
+
+    /// Where this device keeps the last copy of a machine's layout.
+    private func layoutURL(_ machineID: String) -> URL {
+        config.paths.cache.appendingPathComponent("layouts").appendingPathComponent("\(machineID).json")
+    }
+
+    /// The copy of a machine's layout kept on this device, or nil when there is none.
+    private func savedLayout(_ machineID: String) -> LayoutDocument? {
+        guard let data = try? Data(contentsOf: layoutURL(machineID)) else { return nil }
+        return try? JSONDecoder().decode(LayoutDocument.self, from: data)
+    }
+
+    /// Keeps a copy of a machine's layout on this device.
+    private func saveLayout(_ document: LayoutDocument, machineID: String) {
+        let url = layoutURL(machineID)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(document) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 
     /// How the app signs in to a machine: with its keys, or once with a password.
@@ -1019,6 +1047,7 @@ final class MobileModel: ObservableObject {
         git = git.filter { !$0.key.hasPrefix(id + "|") }
         setups[id] = nil
         triedInstall.remove(id)
+        try? FileManager.default.removeItem(at: layoutURL(id))
     }
 
     /// Trusts the identity a machine shows now, after the person said the machine was set up again.
@@ -1144,6 +1173,19 @@ final class MobileModel: ObservableObject {
         case .connected: return "Connected"
         case .waiting(let failure, _): return Self.words(for: failure, machine: machine)
         }
+    }
+
+    /// A few words on why a machine that cannot be reached is not connected, for the list.
+    func unreachableWords(_ machineID: String) -> String {
+        if installingCore.contains(machineID) { return "Installing Herdr Core…" }
+        if case .waiting(.needsLogin, _) = sessions[machineID]?.phase ?? .idle { return "Needs you to sign in" }
+        return "Can't connect right now"
+    }
+
+    /// True when a machine cannot be reached until the person signs in.
+    func needsSignIn(_ machineID: String) -> Bool {
+        if case .waiting(.needsLogin, _) = sessions[machineID]?.phase ?? .idle { return true }
+        return false
     }
 
     /// The machines that cannot be reached right now.

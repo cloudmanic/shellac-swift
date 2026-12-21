@@ -160,6 +160,29 @@ final class LiveLayoutTests: XCTestCase {
         s1.stop(); s2.stop()
     }
 
+    /// A copy kept on the device shows until the first read from Core replaces it, and a
+    /// copy offered after that is ignored.
+    @MainActor
+    func testRestoredCopyShowsUntilCoreAnswers() async throws {
+        guard TransportFactory.localCoreBinary() != nil else { throw XCTSkip("Herdr Core is not installed") }
+        let session = MachineSession(id: "restore") { try TransportFactory.make(target: .local, session: LiveCoreTests.session) }
+        let store = LayoutStore(session: session)
+        var saved = LayoutDocument()
+        saved.spaces.append(Space(name: "Saved On Device", project: "P", cwd: "/tmp"))
+        store.restore(saved)
+        XCTAssertEqual(store.document.spaces.map(\.name), ["Saved On Device"])
+        XCTAssertFalse(store.loaded)
+
+        session.start()
+        for _ in 0..<100 where !store.loaded { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(store.loaded)
+        XCTAssertFalse(store.document.spaces.contains { $0.name == "Saved On Device" })
+
+        store.restore(saved)
+        XCTAssertFalse(store.document.spaces.contains { $0.name == "Saved On Device" })
+        session.stop()
+    }
+
     /// A rename made while another client keeps saving its own changes is still there at the
     /// end, on both clients.
     @MainActor
