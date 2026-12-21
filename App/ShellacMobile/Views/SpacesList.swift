@@ -88,8 +88,8 @@ struct SpacesList: View {
             if !troubled.isEmpty {
                 Section {
                     ForEach(troubled) { machine in
-                        Button { model.sheet = .machine(machine.id) } label: { TroubleRow(machine: machine) }
-                            .listRowBackground(SwiftUI.Color(theme.status.blocked).opacity(0.12))
+                        TroubleRow(machine: machine)
+                            .listRowBackground(SwiftUI.Color(theme.interface.elevated))
                     }
                 }
             }
@@ -181,18 +181,24 @@ struct SpacesList: View {
     private func row(_ entry: SpaceEntry, nested: Bool) -> some View {
         // Beside the space on a wide screen, the row of the space that shows is marked.
         let shows = width == .regular && model.selection == entry.ref
+        // A space on a machine that cannot be reached has nothing to show and cannot be
+        // changed, so it does not open and has no actions.
+        let down = model.unreachable.contains(entry.ref.machineID)
         return SpaceRow(entry: entry, nested: nested)
             .tag(entry.ref)
-            // A space on a machine that cannot be reached has nothing to show, so it does not open.
-            .selectionDisabled(model.unreachable.contains(entry.ref.machineID))
+            .selectionDisabled(down)
             .listRowBackground(SwiftUI.Color(theme.interface.elevated).overlay(SwiftUI.Color(theme.interface.selection).opacity(shows ? 1 : 0)))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Delete", systemImage: "trash", role: .destructive) { model.confirmDeleteSpace(entry.ref) }
-                Button("Rename", systemImage: "pencil") { rename(entry) }.tint(SwiftUI.Color(theme.interface.accent))
+                if !down {
+                    Button("Delete", systemImage: "trash", role: .destructive) { model.confirmDeleteSpace(entry.ref) }
+                    Button("Rename", systemImage: "pencil") { rename(entry) }.tint(SwiftUI.Color(theme.interface.accent))
+                }
             }
             .contextMenu {
-                Button("Rename", systemImage: "pencil") { rename(entry) }
-                Button("Delete", systemImage: "trash", role: .destructive) { model.confirmDeleteSpace(entry.ref) }
+                if !down {
+                    Button("Rename", systemImage: "pencil") { rename(entry) }
+                    Button("Delete", systemImage: "trash", role: .destructive) { model.confirmDeleteSpace(entry.ref) }
+                }
             }
     }
 
@@ -276,35 +282,15 @@ private struct SpaceRow: View {
                     detail
                 }
                 .opacity(down ? 0.4 : 1)
-                if down { unreachableLine }
+                if down { UnreachableLine(machineID: entry.ref.machineID) }
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
         .accessibilityActions {
-            if down { Button("Retry") { model.retry(entry.ref.machineID) } }
+            if down { UnreachableLine.action(model, machineID: entry.ref.machineID) }
         }
-    }
-
-    /// The line under a space whose machine cannot be reached, with a button to try again now.
-    /// While an attempt runs, a spinner takes the button's place.
-    private var unreachableLine: some View {
-        let trying = model.session(entry.ref.machineID)?.phase == .connecting
-        return HStack(spacing: 8) {
-            Text("Can't connect right now")
-                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-            if trying {
-                ProgressView().controlSize(.mini)
-            } else {
-                Button("Retry") { model.retry(entry.ref.machineID) }
-                    .buttonStyle(.borderless)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(SwiftUI.Color(theme.interface.accent))
-            }
-        }
-        .font(.system(size: theme.metrics.uiFontSize - 3))
-        .frame(height: CGFloat(theme.metrics.uiFontSize) + 2)
     }
 
     /// The line under the name: the machine, then the branch and how far it is from the server.
@@ -324,7 +310,8 @@ private struct SpaceRow: View {
     }
 }
 
-/// A machine that cannot be reached, and why.
+/// A machine that cannot be reached and has no space this device knows of, greyed out like
+/// a space. A tap shows the machine's details and why it cannot be reached.
 private struct TroubleRow: View {
     @EnvironmentObject private var model: MobileModel
     @Environment(\.theme) private var theme
@@ -332,19 +319,63 @@ private struct TroubleRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(SwiftUI.Color(theme.status.blocked))
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textTertiary))
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 3) {
                 Text(machine.name)
                     .font(.system(size: theme.metrics.uiFontSize, weight: .medium))
                     .foregroundStyle(SwiftUI.Color(theme.interface.textPrimary))
-                Text(model.statusText(machine))
-                    .font(.system(size: theme.metrics.uiFontSize - 3))
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                    .lineLimit(1)
+                    .opacity(0.4)
+                UnreachableLine(machineID: machine.id)
             }
+            Spacer(minLength: 0)
         }
         .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture { model.sheet = .machine(machine.id) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows the machine's details")
+        .accessibilityActions { UnreachableLine.action(model, machineID: machine.id) }
+    }
+}
+
+/// The line under a space or machine that cannot be reached: a few words on why, and a button
+/// that tries again now. While an attempt runs, a spinner takes the button's place. A machine
+/// that needs the person's sign-in gets a button to its details instead.
+private struct UnreachableLine: View {
+    @EnvironmentObject private var model: MobileModel
+    @Environment(\.theme) private var theme
+    let machineID: String
+
+    var body: some View {
+        let trying = model.session(machineID)?.phase == .connecting
+        HStack(spacing: 8) {
+            Text(model.unreachableWords(machineID))
+                .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+                .lineLimit(1)
+            if trying {
+                ProgressView().controlSize(.mini)
+            } else {
+                Self.action(model, machineID: machineID)
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(SwiftUI.Color(theme.interface.accent))
+            }
+        }
+        .font(.system(size: theme.metrics.uiFontSize - 3))
+        .frame(height: CGFloat(theme.metrics.uiFontSize) + 2)
+    }
+
+    /// The button the line offers: Sign In for a machine that needs the person, else Retry.
+    static func action(_ model: MobileModel, machineID: String) -> Button<Text> {
+        if model.needsSignIn(machineID) {
+            return Button("Sign In") { model.sheet = .machine(machineID) }
+        }
+        return Button("Retry") { model.retry(machineID) }
     }
 }
 
