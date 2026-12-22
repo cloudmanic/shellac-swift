@@ -34,9 +34,13 @@ struct SpacesList: View {
         .background(SwiftUI.Color(theme.interface.sidebar))
         .navigationTitle(titleInList ? "" : "Spaces")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItemGroup(placement: .topBarLeading) {
                 Button { model.sheet = .settings } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
+                if !model.machines.isEmpty {
+                    Button { model.sheet = .usage } label: { Image(systemName: "gauge.with.dots.needle.33percent") }
+                        .accessibilityLabel("Agent Usage")
+                }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !model.machines.isEmpty {

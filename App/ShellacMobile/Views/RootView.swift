@@ -60,6 +60,7 @@ struct RootView: View {
                 switch sheet {
                 case .settings: SettingsScreen()
                 case .agents: AgentsScreen()
+                case .usage: AgentUsageScreen(usage: model.usage)
                 case .newSpace(let project): NewSpaceSheet(project: project)
                 case .addMachine: NavigationStack { AddMachineScreen(standsAlone: true) }
                 case .machine(let id): NavigationStack { MachineScreen(machineID: id, fresh: true) }

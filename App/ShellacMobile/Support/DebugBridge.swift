@@ -86,6 +86,7 @@ final class DebugBridge {
             switch rest {
             case "settings": model.sheet = .settings
             case "agents": model.sheet = .agents
+            case "usage": model.sheet = .usage
             case "newspace": model.sheet = .newSpace(project: nil)
             case "addmachine": model.sheet = .addMachine
             case "machine": model.sheet = model.machines.first.map { .machine($0.id) }
