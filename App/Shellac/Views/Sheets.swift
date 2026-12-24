@@ -68,6 +68,7 @@ struct PictureSheet: View {
             Divider()
             HStack {
                 Text(picture.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                if picture.loading { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Open in Preview") { Self.openInViewer(picture.image) }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)

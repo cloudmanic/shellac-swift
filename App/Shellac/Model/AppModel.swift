@@ -41,9 +41,13 @@ struct PicturePreview: Identifiable, Equatable {
     let id = UUID()
     var name: String
     var image: NSImage
+    /// True while the app looks for a larger copy of the picture.
+    var loading = false
 
-    /// Two previews are the same only when they are the same request.
-    static func == (a: PicturePreview, b: PicturePreview) -> Bool { a.id == b.id }
+    /// Two previews are the same only when they are the same request in the same state.
+    static func == (a: PicturePreview, b: PicturePreview) -> Bool {
+        a.id == b.id && a.image === b.image && a.name == b.name && a.loading == b.loading
+    }
 }
 
 /// A one-field question, such as "rename this tab".
@@ -750,9 +754,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Shows a picture large, over the window.
-    func preview(_ image: NSImage, name: String = "Picture") {
-        sheet = .picture(PicturePreview(name: name, image: image))
+    /// Shows a picture large, over the window. Returns the preview's id, for `finishPreview`.
+    @discardableResult
+    func preview(_ image: NSImage, name: String = "Picture", loading: Bool = false) -> UUID {
+        let preview = PicturePreview(name: name, image: image, loading: loading)
+        sheet = .picture(preview)
+        return preview.id
+    }
+
+    /// Ends the search for a larger copy, and shows that copy when there is one. Does nothing
+    /// when the person has closed the preview.
+    func finishPreview(_ id: UUID, image: NSImage?, name: String?) {
+        guard case .picture(var preview)? = sheet, preview.id == id else { return }
+        preview.loading = false
+        if let image { preview.image = image }
+        if let name { preview.name = name }
+        sheet = .picture(preview)
     }
 
     /// Switches the focused pane of the front tab between the terminal and the chat view.
