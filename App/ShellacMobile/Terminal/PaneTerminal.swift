@@ -430,12 +430,22 @@ final class PaneTerminal: NSObject, TerminalViewDelegate, UIGestureRecognizerDel
     }
 
     /// Opens a tapped picture over the whole screen: the full-size original when it was
-    /// pasted here, else the small copy the program drew.
+    /// pasted here, else the small copy the program drew. The small copy gives way to the file
+    /// it was made from, when the text above it names that file.
     @objc private func tappedPicture(_ recognizer: UITapGestureRecognizer) {
-        guard recognizer.state == .ended, let id = pictureID(at: recognizer.location(in: view)),
+        guard recognizer.state == .ended, let model, let id = pictureID(at: recognizer.location(in: view)),
               let drawn = pictures.picture(placeholderID: id)?.makeImage() else { return }
-        let picture = pasted.original(of: drawn) ?? drawn
-        model?.showPicture(UIImage(cgImage: picture, scale: view.window?.screen.scale ?? 3, orientation: .up))
+        let scale = view.window?.screen.scale ?? 3
+        let original = pasted.original(of: drawn)
+        let shown = model.showPicture(UIImage(cgImage: original ?? drawn, scale: scale, orientation: .up))
+        guard original == nil, let session = model.session(machineID),
+              let row = view.cell(at: recognizer.location(in: view), top: view.bounds.minY)?.row else { return }
+        let paths = view.picturePaths(aboveRow: row)
+        let folder = model.terminal(machineID: machineID, paneID: paneID)?.currentDirectory
+        Task { @MainActor in
+            guard let file = await PictureFiles.original(of: drawn, paths: paths, folder: folder, session: session) else { return }
+            model.replacePicture(shown, with: UIImage(cgImage: file.image, scale: scale, orientation: .up))
+        }
     }
 
     /// The picture tap only looks at touches that land on a picture, so every other tap

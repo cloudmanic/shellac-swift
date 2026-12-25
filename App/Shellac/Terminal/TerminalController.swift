@@ -19,8 +19,9 @@ final class PaneTerminalView: TerminalView {
     var onMoveToWindow: (() -> Void)?
     /// Builds the pane's menu for a right-click.
     var onMenu: (() -> NSMenu?)?
-    /// Shows a picture the program drew, by its id. False when there is no such picture.
-    var onPictureClick: ((UInt32) -> Bool)?
+    /// Shows a picture the program drew, by its id and the shown row that was clicked. False
+    /// when there is no such picture.
+    var onPictureClick: ((UInt32, Int) -> Bool)?
     /// True when the program has drawn pictures, so a click is worth checking for one.
     var hasPictures = false
     /// True from a click that opened a picture until the button comes up, so the rest of
@@ -49,7 +50,7 @@ final class PaneTerminalView: TerminalView {
     override func mouseDown(with event: NSEvent) {
         if hasPictures, event.clickCount == 1,
            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
-           let id = pictureID(at: event), onPictureClick?(id) == true {
+           let hit = picture(at: event), onPictureClick?(hit.id, hit.row) == true {
             window?.makeFirstResponder(self)
             swallowingClick = true
             return
@@ -71,13 +72,13 @@ final class PaneTerminalView: TerminalView {
         super.mouseUp(with: event)
     }
 
-    /// The id of the picture under the mouse, or nil when there is none. The view's rows
-    /// run from its top, while the mouse is measured from its bottom.
-    private func pictureID(at event: NSEvent) -> UInt32? {
+    /// The id of the picture under the mouse and the shown row it was hit in, or nil when there
+    /// is none. The view's rows run from its top, while the mouse is measured from its bottom.
+    private func picture(at event: NSEvent) -> (id: UInt32, row: Int)? {
         let point = convert(event.locationInWindow, from: nil)
         let fromTop = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
-        guard let cell = cell(at: fromTop, top: 0) else { return nil }
-        return pictureID(column: cell.column, row: cell.row)
+        guard let cell = cell(at: fromTop, top: 0), let id = pictureID(column: cell.column, row: cell.row) else { return nil }
+        return (id, cell.row)
     }
 
     /// The program must not get the end of a click whose start it never saw.
@@ -205,7 +206,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
             self?.upload(name: "pasted-image.png", data: data)
         }
         view.onPasteFiles = { [weak self] urls in self?.pasteFiles(urls) }
-        view.onPictureClick = { [weak self] id in self?.showPicture(id) ?? false }
+        view.onPictureClick = { [weak self] id, row in self?.showPicture(id, row: row) ?? false }
         view.onMoveToWindow = { [weak self] in
             // Layout runs after the view is added, so the size is only right on the next turn.
             DispatchQueue.main.async {
@@ -397,16 +398,35 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     // MARK: - Pictures
 
     /// Shows a picture the program drew, large, after a click on it: the full-size original
-    /// when it was pasted here, else the small copy the program drew. False when the app did
-    /// not keep that picture, so the click goes on to the terminal.
-    private func showPicture(_ id: UInt32) -> Bool {
+    /// when it was pasted here, else the small copy the program drew. The small copy gives way
+    /// to the file it was made from, when the text above it names that file. False when the app
+    /// did not keep that picture, so the click goes on to the terminal.
+    private func showPicture(_ id: UInt32, row: Int) -> Bool {
         guard let model, let drawn = pictures.picture(placeholderID: id)?.makeImage() else { return false }
-        let picture = pasted.original(of: drawn) ?? drawn
+        if let original = pasted.original(of: drawn) {
+            model.preview(screenImage(original))
+            return true
+        }
+        let paths = view.picturePaths(aboveRow: row)
+        guard !paths.isEmpty, let session = model.session(machineID) else {
+            model.preview(screenImage(drawn))
+            return true
+        }
+        let folder = model.terminal(machineID: machineID, paneID: paneID)?.currentDirectory
+        let shown = model.preview(screenImage(drawn), loading: true)
+        Task { @MainActor in
+            let original = await PictureFiles.original(of: drawn, paths: paths, folder: folder, session: session)
+            model.finishPreview(shown, image: original.map { self.screenImage($0.image) }, name: original?.name)
+        }
+        return true
+    }
+
+    /// A picture at the size it has on this pane's screen.
+    private func screenImage(_ picture: CGImage) -> NSImage {
         // Its pixels are taken as screen pixels, so a screenshot shows at the size it had on screen.
         let scale = view.window?.backingScaleFactor ?? 2
         let size = NSSize(width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)
-        model.preview(NSImage(cgImage: picture, size: size))
-        return true
+        return NSImage(cgImage: picture, size: size)
     }
 
     // MARK: - Pasting files and images

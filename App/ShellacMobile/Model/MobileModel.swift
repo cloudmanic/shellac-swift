@@ -611,9 +611,18 @@ final class MobileModel: ObservableObject {
 
     /// Shows a picture from a terminal over the whole screen. The keyboard goes away first,
     /// so it does not cover the picture.
-    func showPicture(_ image: UIImage) {
+    /// Returns the shown picture's id, for `replacePicture`.
+    @discardableResult
+    func showPicture(_ image: UIImage) -> UUID {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        picture = ShownPicture(image: image)
+        let shown = ShownPicture(image: image)
+        picture = shown
+        return shown.id
+    }
+
+    /// Puts a larger copy in place of a shown picture. Does nothing when the person closed it.
+    func replacePicture(_ id: UUID, with image: UIImage) {
+        if picture?.id == id { picture?.image = image }
     }
 
     // MARK: - Seen tracking
