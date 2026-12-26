@@ -33,6 +33,8 @@
 	<string>Copyright © 2026 Cloudmanic Labs, LLC. All rights reserved.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Shellac connects to the machines you add, which can be on your local network.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shellac puts your location in your message when you pick Insert Current Location.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Shellac sends the pictures you pick to your agent.</string>
 	<key>UILaunchScreen</key>

@@ -11,7 +11,7 @@ import ShellacKit
 import SwiftUI
 
 /// The box the person types a message in: one rounded shape that holds the waiting pictures,
-/// the button that adds a picture, the text and the send button, with the slash command list
+/// the button that adds a picture or the location, the text and the send button, with the slash command list
 /// over it. The chat view and the terminal's message box both use it.
 struct MessageBox<Footer: View>: View {
     @Environment(\.theme) private var theme
@@ -31,6 +31,9 @@ struct MessageBox<Footer: View>: View {
     /// What shows under the box.
     @ViewBuilder var footer: Footer
     @State private var picked: [PhotosPickerItem] = []
+    @State private var picking = false
+    /// True while the phone looks for its location.
+    @State private var locating = false
 
     var body: some View {
         let ready = !input.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !input.attachments.isEmpty
@@ -54,14 +57,7 @@ struct MessageBox<Footer: View>: View {
                     }
                 }
                 HStack(alignment: .bottom, spacing: 0) {
-                    PhotosPicker(selection: $picked, maxSelectionCount: 4, matching: .images) {
-                        Image(systemName: "plus")
-                            .font(.system(size: chat.u(1.1), weight: .medium))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
-                    .accessibilityLabel("Add a Picture")
+                    addButton
                     MessageField(text: $input.draft, focused: $composing, placeholder: placeholder, size: chat.b, theme: theme,
                                  literal: input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach)
                         .padding(.vertical, max(4, (44 - chat.lineHeight) / 2))
@@ -77,7 +73,46 @@ struct MessageBox<Footer: View>: View {
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity)
         .background(SwiftUI.Color(theme.interface.content))
+        .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
         .onChange(of: picked) { _, items in Task { await attach(items) } }
+    }
+
+    /// The plus button. Its menu adds pictures or the location to the message.
+    private var addButton: some View {
+        Menu {
+            Button { picking = true } label: { Label("Insert Picture", systemImage: "photo") }
+            Button { Task { await insertLocation() } } label: { Label("Insert Current Location", systemImage: "location") }
+        } label: {
+            Group {
+                if locating {
+                    ProgressView()
+                } else {
+                    Image(systemName: "plus").font(.system(size: chat.u(1.1), weight: .medium))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .disabled(locating)
+        .foregroundStyle(SwiftUI.Color(theme.interface.textSecondary))
+        .accessibilityLabel(locating ? "Finding Your Location" : "Add to Message")
+    }
+
+    /// Puts the phone's address, latitude and longitude after the text in the box. The text is
+    /// read after the wait, because the person can type while the phone looks.
+    private func insertLocation() async {
+        guard !locating else { return }
+        locating = true
+        defer { locating = false }
+        do {
+            let place = try await CurrentLocation().describe()
+            let gap = input.draft.isEmpty || input.draft.last?.isWhitespace == true ? "" : " "
+            input.draft += gap + place + " "
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     /// Takes a row of the command list. A row that needs nothing more is sent. Other rows are
