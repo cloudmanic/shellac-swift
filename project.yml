@@ -113,6 +113,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSPhotoLibraryUsageDescription: Shellac sends the pictures you pick to your agent.
+        NSLocationWhenInUseUsageDescription: Shellac puts your location in your message when you pick Insert Current Location.
         NSLocalNetworkUsageDescription: Shellac connects to the machines you add, which can be on your local network.
         ITSAppUsesNonExemptEncryption: false
         # Browser panes open any page a person types, including ones served without https.
