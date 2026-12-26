@@ -294,6 +294,7 @@ struct MachineSettingsRow: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if phase == .connected { SkillStatusRow(skills: model.skills, machineID: machine.id).font(.callout) }
             if phase == .connected, let facts = model.cores.facts[machine.id], facts.isMac, !facts.hasDiskAccess {
                 macNotice(facts)
             }

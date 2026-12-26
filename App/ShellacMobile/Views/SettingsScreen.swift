@@ -142,6 +142,24 @@ struct AppKeySection: View {
     }
 }
 
+/// How the Shellac skill stands on a machine that has Claude Code.
+private struct MachineSkillSection: View {
+    @ObservedObject var skills: SkillManager
+    let machineID: String
+
+    var body: some View {
+        if let state = skills.states[machineID], state != .noAgent {
+            Section {
+                SkillStatusRow(skills: skills, machineID: machineID)
+            } header: {
+                Text("Agent Skill")
+            } footer: {
+                Text("With the skill, Claude Code can show you answer buttons, such as Merge, or Yes and No. Shellac adds ~/.claude/skills/shellac and ~/.claude/rules/shellac.md to the machine.")
+            }
+        }
+    }
+}
+
 /// The form for a new machine.
 struct AddMachineScreen: View {
     @EnvironmentObject private var model: MobileModel
@@ -238,6 +256,7 @@ struct MachineScreen: View {
             if let machine = model.machine(machineID) {
                 status(machine)
                 help(machine)
+                MachineSkillSection(skills: model.skills, machineID: machineID)
                 details
                 Section {
                     Button("Remove Machine", role: .destructive) { removing = true }

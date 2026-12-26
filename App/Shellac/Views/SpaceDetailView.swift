@@ -70,9 +70,19 @@ struct PaneView: View {
                         }
                     }
             } else {
-                TerminalHost(controller: model.controller(machineID: ref.machineID, paneID: paneID))
-                    .padding(theme.metrics.panePadding)
-                    .opacity(terminal == nil ? 0 : 1)
+                let buttons = terminal?.offeredButtons ?? []
+                VStack(spacing: 0) {
+                    TerminalHost(controller: model.controller(machineID: ref.machineID, paneID: paneID))
+                        .padding(theme.metrics.panePadding)
+                        .opacity(terminal == nil ? 0 : 1)
+                    if !buttons.isEmpty {
+                        AgentButtonRow(buttons: buttons) { model.pressButton($0, machineID: ref.machineID, paneID: paneID) }
+                            .padding(.horizontal, theme.metrics.panePadding + 4)
+                            .padding(.vertical, 8)
+                            .background(SwiftUI.Color(theme.interface.content))
+                            .overlay(alignment: .top) { Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1) }
+                    }
+                }
             }
             if terminal == nil, page == nil { emptyState }
         }

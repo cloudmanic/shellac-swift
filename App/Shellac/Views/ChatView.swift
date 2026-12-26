@@ -101,6 +101,12 @@ struct ChatPaneView: View {
             } else {
                 ChatStream(items: feed.items, pending: pending, loading: feed.phase == .loading, working: terminal.agentState == .working)
                 if terminal.agentState == .blocked { blockedBanner }
+                if !terminal.offeredButtons.isEmpty {
+                    AgentButtonRow(buttons: terminal.offeredButtons) { post($0) }
+                        .frame(maxWidth: chat.column)
+                        .padding(.horizontal, chat.margin)
+                        .padding(.vertical, 8)
+                }
                 composer
             }
         }
@@ -377,8 +383,7 @@ struct ChatPaneView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Sends what is in the box. The message shows at once, faded, until the agent's own
-    /// conversation shows it.
+    /// Sends what is in the box.
     private func send() {
         let text = input.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let pictures = input.attachments
@@ -386,6 +391,12 @@ struct ChatPaneView: View {
         input.draft = ""
         if !text.isEmpty { input.remember(text) }
         input.attachments = []
+        post(text, pictures: pictures)
+    }
+
+    /// Sends a message, from the box or from an answer button. It shows at once, faded, until
+    /// the agent's own conversation shows it.
+    private func post(_ text: String, pictures: [ChatAttachment] = []) {
         attachError = nil
         if text.hasPrefix("/"), pictures.isEmpty {
             run(command: text)

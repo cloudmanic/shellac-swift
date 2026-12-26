@@ -21,6 +21,10 @@ targets:
     sources:
       - App/Shellac
       - App/Shared
+      # The apps put this skill on machines, so they carry it as it is.
+      - path: skills
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: ShellacKit
         product: ShellacKit
@@ -85,6 +89,10 @@ targets:
     sources:
       - App/ShellacMobile
       - App/Shared
+      # The apps put this skill on machines, so they carry it as it is.
+      - path: skills
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: ShellacKit
         product: ShellacKit

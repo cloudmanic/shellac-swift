@@ -301,6 +301,7 @@ public final class MachineSession: ObservableObject, Identifiable {
             if let reported = event.data["reported"]?.boolValue { t.reported = reported }
             if let ms = event.data["status_ms"], case .number(let n) = ms { t.statusMs = n }
             terminals[address] = t
+            if AgentButtons.startsTurn(from: before, to: t.agentState) { removeButtons(address) }
             if before != t.agentState {
                 notices.send(.statusChanged(terminal: t, from: before, to: t.agentState))
             }
@@ -389,7 +390,8 @@ public final class MachineSession: ObservableObject, Identifiable {
         if let cwd, !cwd.isEmpty { params["cwd"] = .string(cwd) }
         let terminal = try await requireConnection().call("terminal.run", .object(params), as: Terminal.self)
         // The `created` event will also arrive; adding it now lets the caller use it at once.
-        terminals[terminal.address] = terminal
+        // When the event came first, its record can already hold newer facts than this one.
+        if terminals[terminal.address] == nil { terminals[terminal.address] = terminal }
         return terminal
     }
 
@@ -408,6 +410,32 @@ public final class MachineSession: ObservableObject, Identifiable {
         // Core removes a label when it is set to the empty string.
         let map = labels.mapValues { JSONValue.string($0 ?? "") }
         _ = try await requireConnection().call("terminal.label", ["terminal": .string(address), "labels": .object(map)])
+    }
+
+    /// Takes an agent's answer buttons away on every device. They go from this one at once.
+    /// The task that is returned ends when Core has the change.
+    @discardableResult
+    private func removeButtons(_ address: String) -> Task<Void, Never>? {
+        guard terminals[address]?.labels?[AgentButtons.label] != nil else { return nil }
+        terminals[address]?.labels?[AgentButtons.label] = nil
+        return Task { try? await setLabels(address, [AgentButtons.label: nil]) }
+    }
+
+    /// Sends `text` to an agent with `send`, and takes the agent's answer buttons away when
+    /// the text answers them. They go before the text is sent, so that a second press, here or
+    /// on another device, finds no button. They come back when the text could not be sent.
+    public func answer(_ address: String, with text: String, by send: () async throws -> Void) async throws {
+        let offered = terminals[address]?.labels?[AgentButtons.label]
+        guard let offered, AgentButtons.isAnswer(text, to: AgentButtons.parse(offered)) else { return try await send() }
+        let removal = removeButtons(address)
+        do {
+            try await send()
+        } catch {
+            // Core must get the two changes in this order, or the buttons stay away.
+            await removal?.value
+            try? await setLabels(address, [AgentButtons.label: offered])
+            throw error
+        }
     }
 
     /// Opens a raw stream to a terminal. `history` is how many scrollback lines Core paints first.

@@ -58,6 +58,28 @@ For a test run of a debug build, `SHELLAC_CLOUD_FILE` names a file that stands i
 iCloud, and `SHELLAC_KEY_FILE` names a file that holds the key. A run with
 `SHELLAC_HOME` set uses neither iCloud nor the keychain.
 
+## Answer buttons and the Shellac skill
+
+An agent can show buttons, such as "Merge", or "Yes" and "No". A press sends the button's text
+to the agent as the person's next message. The buttons are a label named `shellac.buttons` on
+the terminal in Herdr Core, a JSON list of texts, so every device that shows the terminal shows
+them. There are 4 buttons at most, with 30 letters at most in each. The apps take the buttons
+away when one is pressed, when the person sends a message, and when the agent starts a new turn.
+
+Claude Code learns this from the skill in `skills/shellac`. When a machine does not have the
+skill, or has an old version, the apps ask the person and then put these on the machine:
+
+- `~/.claude/skills/shellac/` has the skill and its script, `buttons.sh`.
+- `~/.claude/rules/shellac.md` is `rule.md`, a short text that Claude Code reads in every
+  session. Without it, Claude Code uses the skill rarely, because it leaves out skill
+  descriptions when there are many skills.
+
+The script does nothing in a terminal that is not in Shellac. After a change to the skill, raise
+`version` in `SKILL.md`, or no machine gets the change.
+
+For a test run of a debug build, `SHELLAC_SKILL_HOME` names a folder that stands in for the home
+folder the skill goes in.
+
 ## Layout
 
 | Path | What it is |
@@ -66,6 +88,7 @@ iCloud, and `SHELLAC_KEY_FILE` names a file that holds the key. A run with
 | `App/Shellac/` | The Mac app (SwiftUI + SwiftTerm). |
 | `App/ShellacMobile/` | The iPhone and iPad app. |
 | `App/Shared/` | Views both apps use: chat messages, the slash command list, theme helpers. |
+| `skills/shellac/` | The skill that tells Claude Code what it can do in Shellac. The apps carry it. |
 | `scripts/` | Build, release, icon and test-driver scripts. |
 | `site/` | The download page. |
 | `docs/build-plan-v1.md` | The version 1 plan. |

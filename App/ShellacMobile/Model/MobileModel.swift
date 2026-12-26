@@ -118,6 +118,8 @@ final class MobileModel: ObservableObject {
     let files = FilePanel()
     /// The Claude accounts on the machines, and how much of each plan limit is used.
     let usage: AgentUsageStore
+    /// Installs and updates the Shellac skill on the machines.
+    let skills = SkillManager()
     /// The machines that get Herdr Core installed right now.
     @Published private(set) var installingCore: Set<String> = []
     /// The pane that fills its tab for now, by tab id. It is not saved: a zoom is a way to
@@ -186,6 +188,9 @@ final class MobileModel: ObservableObject {
 
     /// Connects every machine and starts listening for network changes.
     func start() {
+        skills.session = { [weak self] in self?.sessions[$0] }
+        skills.declined = { [weak self] in self?.state.declinedSkills[$0] }
+        skills.decline = { [weak self] in self?.state.declinedSkills[$0] = $1 }
         cloud = CloudStore()
         cloud?.onChange = { [weak self] in self?.syncMachines(); self?.syncProjects() }
         syncMachines()
@@ -349,7 +354,9 @@ final class MobileModel: ObservableObject {
                 guard let self else { return }
                 switch phase {
                 case .waiting(.needsLogin(let text), _): self.keyRefused(machine.id, reason: text)
-                case .connected: self.setupConnected(machine.id)
+                case .connected:
+                    self.setupConnected(machine.id)
+                    Task { await self.skills.check(machine.id) }
                 default: break
                 }
             }.store(in: &bag)
@@ -406,6 +413,7 @@ final class MobileModel: ObservableObject {
         sessions[machineID] = nil
         stores[machineID] = nil
         cancellables[machineID] = nil
+        skills.forget(machineID)
         for (key, terminal) in terminals where terminal.machineID == machineID {
             terminal.shutdown()
             terminals[key] = nil
@@ -802,12 +810,20 @@ final class MobileModel: ObservableObject {
     /// Sends a chat message to the agent in a pane, the way a person pastes and presses Return.
     ///
     /// Each picture is copied to the agent's machine and its path is pasted alone, which is
-    /// how the agent knows to attach it as a picture.
+    /// how the agent knows to attach it as a picture. A message also takes away the answer
+    /// buttons the agent offered.
     func sendChat(_ text: String, attachments: [ChatAttachment] = [], machineID: String, paneID: String) async throws {
         guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { throw SessionError.notConnected }
         guard session.phase == .connected else { throw ChatSendError.lineDown(machine: machine(machineID)?.name ?? "the machine") }
         // A paste would go into the agent's question and not into a new message.
         guard terminal.agentState != .blocked else { throw ChatSendError.agentIsAsking }
+        try await session.answer(terminal.address, with: text) {
+            try await typeMessage(text, attachments: attachments, to: terminal, session: session, machineID: machineID, paneID: paneID)
+        }
+    }
+
+    /// Types a message into a pane's terminal and presses Return.
+    private func typeMessage(_ text: String, attachments: [ChatAttachment], to terminal: CoreTerminal, session: MachineSession, machineID: String, paneID: String) async throws {
         let line = paneTerminal(machineID: machineID, paneID: paneID)
         // The message is typed through a terminal stream. Core's own send waits up to a minute
         // when someone typed in the terminal a moment ago, and a chat must not wait.
