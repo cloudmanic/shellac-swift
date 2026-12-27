@@ -310,4 +310,23 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(store.loadState(), state)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("cache/state.json").path))
     }
+
+    // MARK: Process transport
+
+    #if os(macOS)
+    /// Sending to a helper that has already ended must be harmless. By default macOS ends the
+    /// whole app for such a write, so without the guard this test ends the test run.
+    func testSendingToAnEndedProcessDoesNotEndTheApp() throws {
+        let transport = ProcessTransport(executable: URL(fileURLWithPath: "/usr/bin/true"), arguments: [])
+        let ended = expectation(description: "the process ended")
+        transport.onClose = { _ in ended.fulfill() }
+        try transport.start()
+        wait(for: [ended], timeout: 10)
+
+        transport.send(Data("hello".utf8))
+        // The write runs on the transport's own queue, so it needs a moment to happen.
+        Thread.sleep(forTimeInterval: 0.3)
+        transport.close()
+    }
+    #endif
 }
