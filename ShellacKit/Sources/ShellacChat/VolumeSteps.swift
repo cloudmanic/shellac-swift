@@ -12,6 +12,16 @@
 /// therefore never compared with the volume that was set. Both are turned into whole steps
 /// first, which the rounding cannot change.
 public struct VolumeSteps: Equatable, Sendable {
+    /// What a report of the volume means.
+    public enum Change: Equatable, Sendable {
+        /// Nothing new, or the app's own put-back.
+        case nothing
+        /// A button: `-1` for Volume Up, which is one message back, and `1` for Volume Down.
+        case press(Int)
+        /// Another control moved the volume, which now rests at its new place.
+        case moved
+    }
+
     /// The number of presses from silent to full.
     private static let count = 16
     /// The resting places that leave room for a press both ways.
@@ -40,18 +50,17 @@ public struct VolumeSteps: Equatable, Sendable {
     /// The volume as last reported, without the rounding.
     public var volume: Float { Float(last) / Float(Self.count) }
 
-    /// Takes a report of the volume. Gives `-1` for Volume Up, which is one message back, `1`
-    /// for Volume Down, and nil when no button was pressed. A report of the resting place is
-    /// the app's own put-back. After a long jump, the new volume is the one to rest at.
-    public mutating func report(_ volume: Float) -> Int? {
+    /// Takes a report of the volume. `settling` is true just after the start, when iOS can
+    /// still correct a volume it had wrong, so that no move is a press.
+    public mutating func report(_ volume: Float, settling: Bool = false) -> Change {
         let from = last
         last = Self.step(volume)
-        guard last != from, last != rest else { return nil }
-        guard abs(last - from) <= Self.longestPress else {
+        guard last != from, last != rest else { return .nothing }
+        guard !settling, abs(last - from) <= Self.longestPress else {
             rest = Self.resting(last)
-            return nil
+            return .moved
         }
-        return last > from ? -1 : 1
+        return .press(last > from ? -1 : 1)
     }
 
     /// Makes the volume rest where it is, for when the app has no way to put it back.
