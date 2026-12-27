@@ -16,7 +16,8 @@ import UIKit
 /// under a finger.
 ///
 /// iOS has no event for the volume buttons. This watches the volume itself: a press moves
-/// it, the move says which button it was, and the volume is put back at once. Another control
+/// it, the move says which button it was, and the volume is put back at once. iOS does not
+/// always tell the app that the volume moved, so the app also asks for it many times a second. Another control
 /// can make a move as small as a press, and the two cannot be told apart. So the buttons do
 /// this only for a person who asks for it.
 @MainActor
@@ -38,6 +39,10 @@ final class VolumeKeys: NSObject {
     /// volume display.
     private let control = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 120, height: 40))
     private var watch: NSKeyValueObservation?
+    /// Asks for the volume again and again, for the moves that iOS does not tell.
+    private var asking: Timer?
+    /// Until this moment a move is iOS correcting the volume it gave at the start.
+    private var settled = Date.distantPast
     /// Finds the presses in the volume's reports. The volume is put back after every press, so
     /// the buttons never reach the end of the range, where a press moves nothing and is not seen.
     private var steps = VolumeSteps(volume: 0.5)
@@ -46,14 +51,17 @@ final class VolumeKeys: NSObject {
     private var running = false
     private var removal: DispatchWorkItem?
 
-    /// Starts to follow the app going to the background and coming back.
+    /// Starts to follow the app leaving the screen and coming back, and the ends of its audio
+    /// session, which iOS does not start again by itself.
     override private init() {
         super.init()
         control.alpha = 0.01
         control.isUserInteractionEnabled = false
         let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(appChanged), name: UIApplication.didBecomeActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(appChanged), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appCameBack), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appLeaves), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(sessionInterrupted), name: AVAudioSession.interruptionNotification, object: nil)
+        center.addObserver(self, selector: #selector(sessionLost), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     }
 
     /// Gives the buttons to a place where the person types.
@@ -88,9 +96,32 @@ final class VolumeKeys: NSObject {
         "running=\(running) takers=\(takers.count) rest=\(steps.restVolume) volume=\(AVAudioSession.sharedInstance().outputVolume) slider=\(slider != nil)"
     }
 
-    /// The app left the screen or came back.
-    @objc private func appChanged() {
+    /// The app is in front again.
+    @objc private func appCameBack() {
         update()
+    }
+
+    /// The app leaves the screen. iOS ends its audio session there, so the watch must stop now
+    /// to start fresh when the app comes back. The app still counts as active at this moment.
+    @objc private func appLeaves() {
+        if running { stop() }
+    }
+
+    /// Another app took the audio, or gave it back. The report comes on a queue of iOS.
+    @objc private nonisolated func sessionInterrupted(_ note: Notification) {
+        let kind = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+        if kind == .ended { sessionLost() }
+    }
+
+    /// The audio session has to be made again.
+    @objc private nonisolated func sessionLost() {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard self.running else { return }
+                self.stop()
+                self.update()
+            }
+        }
     }
 
     /// Watches the buttons only while a place has them, the app is in front, and the
@@ -113,18 +144,24 @@ final class VolumeKeys: NSObject {
         control.layoutIfNeeded()
         running = true
         steps = VolumeSteps(volume: session.outputVolume)
+        settled = Date().addingTimeInterval(0.5)
         noteMoved()
         putBack()
-        watch = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
-            guard let volume = change.newValue else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.changed(to: volume) } }
+        watch = session.observe(\.outputVolume) { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.look() } }
         }
+        let asking = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
+        // The common modes keep it going while the person scrolls.
+        RunLoop.main.add(asking, forMode: .common)
+        self.asking = asking
     }
 
     /// Stops watching and gives the person's own volume back.
     private func stop() {
         running = false
         watch = nil
+        asking?.invalidate()
+        asking = nil
         if let moved { set(moved) }
         moved = nil
         // The control stays a moment longer, so that giving the volume back shows no display.
@@ -136,13 +173,15 @@ final class VolumeKeys: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
-    /// The volume moved. This runs the press, if it was one, and puts the volume back.
-    private func changed(to volume: Float) {
+    /// Reads the volume. When it moved, this runs the press, if it was one, and puts the
+    /// volume back.
+    private func look() {
         guard running else { return }
-        let rest = steps.rest
-        let by = steps.report(volume)
-        if steps.rest != rest { noteMoved() }
-        if let by { press(by) }
+        switch steps.report(AVAudioSession.sharedInstance().outputVolume, settling: Date() < settled) {
+        case .nothing: return
+        case .moved: noteMoved()
+        case .press(let by): press(by)
+        }
         putBack()
     }
 

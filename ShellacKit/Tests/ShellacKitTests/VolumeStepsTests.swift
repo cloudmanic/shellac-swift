@@ -22,7 +22,7 @@ final class VolumeStepsTests: XCTestCase {
         for step in 0...16 {
             var steps = VolumeSteps(volume: reported(step))
             XCTAssertEqual(steps.isAtRest, (2...14).contains(step), "step \(step)")
-            XCTAssertNil(steps.report(reported(steps.restVolume)), "step \(step)")
+            XCTAssertEqual(steps.report(reported(steps.restVolume)), .nothing, "step \(step)")
             XCTAssertTrue(steps.isAtRest, "step \(step)")
         }
     }
@@ -33,8 +33,8 @@ final class VolumeStepsTests: XCTestCase {
             var steps = VolumeSteps(volume: reported(step))
             _ = steps.report(reported(steps.restVolume))
             for (move, expected) in [(1, -1), (1, -1), (-1, 1), (-1, 1), (1, -1)] {
-                XCTAssertEqual(steps.report(reported(steps.rest + move)), expected, "step \(step)")
-                XCTAssertNil(steps.report(reported(steps.restVolume)), "step \(step)")
+                XCTAssertEqual(steps.report(reported(steps.rest + move)), .press(expected), "step \(step)")
+                XCTAssertEqual(steps.report(reported(steps.restVolume)), .nothing, "step \(step)")
             }
         }
     }
@@ -48,29 +48,42 @@ final class VolumeStepsTests: XCTestCase {
     /// A button that is held moves on before the volume is put back, and each move counts.
     func testAHeldButtonCountsEachMove() {
         var steps = VolumeSteps(volume: 0.5)
-        XCTAssertEqual(steps.report(reported(9)), -1)
-        XCTAssertEqual(steps.report(reported(10)), -1)
-        XCTAssertNil(steps.report(reported(steps.restVolume)))
+        XCTAssertEqual(steps.report(reported(9)), .press(-1))
+        XCTAssertEqual(steps.report(reported(10)), .press(-1))
+        XCTAssertEqual(steps.report(reported(steps.restVolume)), .nothing)
     }
 
     /// A long jump is another control. The volume then rests at its new place.
     func testALongJumpIsNotAPress() {
         var steps = VolumeSteps(volume: 0.25)
-        XCTAssertNil(steps.report(0.75))
+        XCTAssertEqual(steps.report(0.75), .moved)
         XCTAssertEqual(steps.rest, 12)
-        XCTAssertNil(steps.report(0))
+        XCTAssertEqual(steps.report(0), .moved)
         XCTAssertEqual(steps.rest, 2)
         XCTAssertFalse(steps.isAtRest)
         XCTAssertEqual(steps.volume, 0)
     }
 
+    /// A volume that iOS corrects just after the start is not a press, however small the move.
+    func testACorrectionAtTheStartIsNotAPress() {
+        var steps = VolumeSteps(volume: 0.5)
+        XCTAssertEqual(steps.report(reported(9), settling: true), .moved)
+        XCTAssertEqual(steps.rest, 9)
+        XCTAssertEqual(steps.report(reported(10)), .press(-1))
+
+        var silent = VolumeSteps(volume: reported(2))
+        XCTAssertEqual(silent.report(0, settling: true), .moved)
+        XCTAssertEqual(silent.volume, 0)
+        XCTAssertEqual(silent.report(reported(silent.restVolume), settling: true), .nothing)
+    }
+
     /// With no way to put the volume back, the next press starts from where the last one ended.
     func testPressesWithoutAPutBack() {
         var steps = VolumeSteps(volume: 0.5)
-        XCTAssertEqual(steps.report(reported(9)), -1)
+        XCTAssertEqual(steps.report(reported(9)), .press(-1))
         steps.stay()
-        XCTAssertEqual(steps.report(reported(8)), 1)
+        XCTAssertEqual(steps.report(reported(8)), .press(1))
         steps.stay()
-        XCTAssertEqual(steps.report(reported(7)), 1)
+        XCTAssertEqual(steps.report(reported(7)), .press(1))
     }
 }
