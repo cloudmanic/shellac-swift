@@ -15,7 +15,9 @@ import UIKit
 /// under a finger.
 ///
 /// iOS has no event for the volume buttons. This watches the volume itself: a press moves
-/// it, the move says which button it was, and the volume is put back at once.
+/// it, the move says which button it was, and the volume is put back at once. Other things
+/// move the volume too, such as a dictation keyboard that opens the microphone, and they
+/// cannot be told from a press. So the buttons do this only for a person who asks for it.
 @MainActor
 final class VolumeKeys: NSObject {
     static let shared = VolumeKeys()
@@ -23,8 +25,8 @@ final class VolumeKeys: NSObject {
     /// Where the person's choice to use the buttons this way is kept.
     static let settingKey = "volumeKeysRecall"
 
-    /// True unless the person turned the buttons off in Settings.
-    static var enabled: Bool { UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true }
+    /// True when the person turned the buttons on in Settings.
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: settingKey) }
 
     /// What each place that takes the buttons does with a press: `-1` for Volume Up, which
     /// is one step back, and `1` for Volume Down.
