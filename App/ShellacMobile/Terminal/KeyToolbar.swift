@@ -76,6 +76,13 @@ struct ToolbarTerminal<Box: View>: View {
                 // With nothing under it, the terminal runs into the room the screen keeps at its
                 // bottom edge, and its host keeps a small margin there instead.
                 .ignoresSafeArea(.container, edges: handleInTerminal ? .bottom : [])
+            if !terminal.offeredButtons.isEmpty {
+                AgentButtonRow(buttons: terminal.offeredButtons) { send($0) }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(SwiftUI.Color(theme.interface.content))
+                    .overlay(alignment: .top) { Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1) }
+            }
             if !handleInTerminal {
                 Rectangle().fill(SwiftUI.Color(theme.interface.divider)).frame(height: 1)
                 ToolbarHandle(shown: setup.shown, chevron: false, name: "Key Toolbar") { step($0) }
@@ -284,7 +291,7 @@ struct ToolbarTerminal<Box: View>: View {
             do {
                 try await model.sendChat(text, machineID: machineID, paneID: paneID)
             } catch {
-                failed("Not sent. \(ChatScreen.reason(error))")
+                if bare { model.report(error) } else { failed("Not sent. \(ChatScreen.reason(error))") }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
         }

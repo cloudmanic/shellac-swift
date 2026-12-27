@@ -85,6 +85,7 @@ struct RootView: View {
             Text(model.errorMessage ?? "")
         }
         .background(PromptAlert(prompt: $model.prompt))
+        .modifier(SkillQuestion(skills: model.skills, name: { model.machine($0)?.name }, free: model.sheet == nil && model.picture == nil))
     }
 }
 

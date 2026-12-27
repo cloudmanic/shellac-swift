@@ -142,6 +142,7 @@ struct RootView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .modifier(SkillQuestion(skills: model.skills, name: { model.machine($0)?.name }, free: model.sheet == nil))
         .frame(minWidth: 760, minHeight: 440)
     }
 

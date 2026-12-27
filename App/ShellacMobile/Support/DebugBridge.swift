@@ -143,6 +143,12 @@ final class DebugBridge {
                     say("chat-send failed \(error)")
                 }
             }
+        case "press-button":
+            // Sends the text of the pane's answer button at this place.
+            guard let current, let index = Int(rest),
+                  let buttons = model.terminal(machineID: current.ref.machineID, paneID: current.pane)?.offeredButtons, buttons.indices.contains(index) else { return say("no such button") }
+            Task { do { try await model.sendChat(buttons[index], machineID: current.ref.machineID, paneID: current.pane); say("press-button ok") } catch { say("press-button failed \(error)") } }
+        case "skill-answer": model.skills.answer(yes: rest == "yes")
         case "type":
             guard let current else { return }
             let terminal = model.paneTerminal(machineID: current.ref.machineID, paneID: current.pane)
@@ -244,6 +250,7 @@ final class DebugBridge {
                 lines.append("  setup done=\(setup.done) now=\(setup.now ?? "-") needsPassword=\(setup.needsPassword) error=\(setup.error ?? "-")")
             }
         }
+        lines.append("skill own=\(model.skills.skill?.version ?? "-") states=\(model.skills.states) asking=\(model.skills.asking) failures=\(model.skills.failures) declined=\(model.state.declinedSkills)")
         for project in model.projects {
             lines.append("project \(project.name): " + project.spaces.map { "\($0.space.name)(\($0.space.tabs.count) tabs)" }.joined(separator: ", "))
         }
@@ -256,6 +263,7 @@ final class DebugBridge {
             let chat = model.isChat(machineID: current.ref.machineID, paneID: current.pane)
             let feed = model.chatFeed(machineID: current.ref.machineID, paneID: current.pane)
             let composer = model.chatComposer(machineID: current.ref.machineID, paneID: current.pane)
+            lines.append("buttons=\(terminal?.offeredButtons ?? [])")
             lines.append("messageBox=\(model.settings.terminalMessageBox) app=\(terminal?.status?.app ?? "-") program=\(terminal?.foreground?.argv.first ?? "-")")
             lines.append("chat=\(chat) items=\(feed?.items.count ?? 0) state=\(terminal?.agentState.map { "\($0)" } ?? "none") draft=[\(composer.draft)] rows=\(composer.suggestions.map(\.title).prefix(5).joined(separator: ","))")
         } else {

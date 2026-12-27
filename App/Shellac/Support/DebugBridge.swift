@@ -450,6 +450,13 @@ final class DebugBridge {
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
                 Task { try? await model.sendChat(arg, machineID: ref.machineID, paneID: pane) }
             }
+        case "press-button":
+            // Presses the focused pane's answer button at this place.
+            if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab), let index = Int(arg),
+               let buttons = model.terminal(machineID: ref.machineID, paneID: pane)?.offeredButtons, buttons.indices.contains(index) {
+                model.pressButton(buttons[index], machineID: ref.machineID, paneID: pane)
+            }
+        case "skill-answer": model.skills.answer(yes: arg == "yes")
         case "pane-view":
             // Writes where the focused pane's terminal view is, to check it is on screen.
             if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
@@ -527,6 +534,7 @@ final class DebugBridge {
             if !machine.isLocal { out += "  reach \(machine.endpoint.map { "\($0.user)@\($0.host):\($0.port)" } ?? "-") systemSSH=\(machine.usesSystemSSH == true)\n" }
             if let setup = model.setups[machine.id] { out += "  setup done=\(setup.done) now=\(setup.now ?? "-") needsPassword=\(setup.needsPassword) error=\(setup.error ?? "-")\n" }
         }
+        out += "skill own=\(model.skills.skill?.version ?? "-") states=\(model.skills.states) asking=\(model.skills.asking) failures=\(model.skills.failures) declined=\(model.state.declinedSkills)\n"
         out += "sharedSelf=\(model.sharedSelf?.sshHost ?? "-") note=\(model.sharedSelfNote ?? "-") \(model.sharingSummary)\n"
         for project in model.projects {
             out += "project \(project.name)\n"
@@ -549,6 +557,7 @@ final class DebugBridge {
         if let ref = model.selection, let tab = model.selectedTab(in: ref), let pane = model.focusedPane(in: tab) {
             let on = model.isChat(machineID: ref.machineID, paneID: pane)
             let composer = model.chatComposer(machineID: ref.machineID, paneID: pane)
+            out += "buttons=\(model.terminal(machineID: ref.machineID, paneID: pane)?.offeredButtons ?? [])\n"
             out += "composer draft=[\(composer.draft)] rows=\(composer.suggestions.prefix(6).map(\.title).joined(separator: ",")) fill=[\(composer.current?.fill ?? "")]\n"
             out += "chat=\(on)"
             if on, let feed = model.chatFeed(machineID: ref.machineID, paneID: pane) {

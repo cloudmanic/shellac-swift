@@ -175,6 +175,9 @@ public struct LocalState: Codable, Equatable, Sendable {
     public var filePanelWidth: Double = 300
     /// What the panel shows: `files`, `changes` or `history`.
     public var filePanelMode: String = "files"
+    /// The version of the Shellac skill the person said no to, by machine id. The app asks
+    /// again only for a newer version.
+    public var declinedSkills: [String: String] = [:]
 
     /// Empty state.
     public init() {}
@@ -195,6 +198,7 @@ public struct LocalState: Codable, Equatable, Sendable {
         filePanelVisible = try c.decodeIfPresent(Bool.self, forKey: .filePanelVisible) ?? false
         filePanelWidth = try c.decodeIfPresent(Double.self, forKey: .filePanelWidth) ?? 300
         filePanelMode = try c.decodeIfPresent(String.self, forKey: .filePanelMode) ?? "files"
+        declinedSkills = try c.decodeIfPresent([String: String].self, forKey: .declinedSkills) ?? [:]
     }
 }
 

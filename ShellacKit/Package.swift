@@ -33,7 +33,7 @@ let package = Package(
         .target(name: "ShellacLayout", dependencies: ["ShellacProtocol", "ShellacSession"]),
         .target(name: "ShellacWorktrees", dependencies: ["ShellacProtocol", "ShellacSession"]),
         .target(name: "ShellacChat", dependencies: ["ShellacProtocol", "ShellacSession"]),
-        .target(name: "ShellacFiles", dependencies: ["ShellacProtocol", "ShellacSession"]),
+        .target(name: "ShellacFiles", dependencies: ["ShellacProtocol", "ShellacSession", "ShellacTransport"]),
         .target(name: "ShellacTheme"),
         .target(name: "ShellacConfig"),
         .target(

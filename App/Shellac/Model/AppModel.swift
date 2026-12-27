@@ -158,6 +158,8 @@ final class AppModel: ObservableObject {
     /// Installs and updates Herdr Core on the machines.
     let cores = CoreManager()
     let links = LinkManager()
+    /// Installs and updates the Shellac skill on the machines.
+    let skills = SkillManager()
     /// The Claude accounts on the machines and how much of each plan limit they have used.
     let usage: AgentUsageStore
     /// The identity each machine showed the first time the app signed in to it.
@@ -235,6 +237,9 @@ final class AppModel: ObservableObject {
     func start() {
         cores.login = { [weak self] in self?.login(for: $0) }
         cores.hostKeys = hostKeys
+        skills.session = { [weak self] in self?.sessions[$0] }
+        skills.declined = { [weak self] in self?.state.declinedSkills[$0] }
+        skills.decline = { [weak self] in self?.state.declinedSkills[$0] = $1 }
         cloud = CloudStore()
         cloud?.onChange = { [weak self] in self?.syncMachines(); self?.syncProjects() }
         syncMachines()
@@ -318,6 +323,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self, weak session] _ in
                 guard let self, let session else { return }
                 Task { await self.cores.checkLatest(); await self.cores.learn(machine.id, session: session) }
+                Task { await self.skills.check(machine.id) }
             }.store(in: &bag)
         // A machine with no Herdr Core gets it installed without a question.
         session.$phase.removeDuplicates()
@@ -917,11 +923,24 @@ final class AppModel: ObservableObject {
     /// Sends a chat message to the agent in a pane, the way a person pastes and presses Return.
     ///
     /// Each picture is copied to the agent's machine and its path is pasted alone, which is
-    /// how the agent knows to attach it as a picture.
+    /// how the agent knows to attach it as a picture. A message also takes away the answer
+    /// buttons the agent offered.
     func sendChat(_ text: String, attachments: [ChatAttachment] = [], machineID: String, paneID: String) async throws {
         guard let session = sessions[machineID], let terminal = terminal(machineID: machineID, paneID: paneID) else { throw SessionError.notConnected }
         // A paste would go into the agent's question and not into a new message.
         guard terminal.agentState != .blocked else { throw ChatSendError.agentIsAsking }
+        try await session.answer(terminal.address, with: text) {
+            try await typeMessage(text, attachments: attachments, to: terminal, session: session, machineID: machineID, paneID: paneID)
+        }
+    }
+
+    /// Sends the text of an answer button to the agent in a pane.
+    func pressButton(_ text: String, machineID: String, paneID: String) {
+        Task { do { try await sendChat(text, machineID: machineID, paneID: paneID) } catch { report(error) } }
+    }
+
+    /// Types a message into a pane's terminal and presses Return.
+    private func typeMessage(_ text: String, attachments: [ChatAttachment], to terminal: CoreTerminal, session: MachineSession, machineID: String, paneID: String) async throws {
         let controller = controller(machineID: machineID, paneID: paneID)
         // The message is typed through the terminal's own stream. Core's send waits up to a
         // minute when someone typed in the terminal a moment ago, and a chat must not wait.
@@ -1877,6 +1896,7 @@ final class AppModel: ObservableObject {
         sessions.removeValue(forKey: id)
         stores.removeValue(forKey: id)
         cancellables.removeValue(forKey: id)
+        skills.forget(id)
         setups[id] = nil
         triedMacSSH.remove(id)
         misses[id] = nil
