@@ -8,6 +8,7 @@
 
 import AVFoundation
 import MediaPlayer
+import ShellacKit
 import UIKit
 
 /// Lets the volume buttons step through what the person sent, while the person types in a
@@ -15,9 +16,9 @@ import UIKit
 /// under a finger.
 ///
 /// iOS has no event for the volume buttons. This watches the volume itself: a press moves
-/// it, the move says which button it was, and the volume is put back at once. Other things
-/// move the volume too, such as a dictation keyboard that opens the microphone, and they
-/// cannot be told from a press. So the buttons do this only for a person who asks for it.
+/// it, the move says which button it was, and the volume is put back at once. Another control
+/// can make a move as small as a press, and the two cannot be told apart. So the buttons do
+/// this only for a person who asks for it.
 @MainActor
 final class VolumeKeys: NSObject {
     static let shared = VolumeKeys()
@@ -37,14 +38,9 @@ final class VolumeKeys: NSObject {
     /// volume display.
     private let control = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 120, height: 40))
     private var watch: NSKeyValueObservation?
-    /// The volume that is put back after every press, so the buttons never reach the end
-    /// of the range, where a press moves nothing and is not seen.
-    private var rest: Float = 0.5
-    /// The volume as last reported. A press is a move away from it.
-    private var last: Float = 0.5
-    /// True for a moment after the volume was put back, when the next report is that
-    /// put-back and not a press.
-    private var puttingBack = false
+    /// Finds the presses in the volume's reports. The volume is put back after every press, so
+    /// the buttons never reach the end of the range, where a press moves nothing and is not seen.
+    private var steps = VolumeSteps(volume: 0.5)
     /// The person's own volume, when it had to be moved away from the end of its range.
     private var moved: Float?
     private var running = false
@@ -89,7 +85,7 @@ final class VolumeKeys: NSObject {
 
     /// What the watch sees now, for tests.
     var state: String {
-        "running=\(running) takers=\(takers.count) rest=\(rest) volume=\(AVAudioSession.sharedInstance().outputVolume) slider=\(slider != nil)"
+        "running=\(running) takers=\(takers.count) rest=\(steps.restVolume) volume=\(AVAudioSession.sharedInstance().outputVolume) slider=\(slider != nil)"
     }
 
     /// The app left the screen or came back.
@@ -116,13 +112,9 @@ final class VolumeKeys: NSObject {
         if control.superview !== window { window.addSubview(control) }
         control.layoutIfNeeded()
         running = true
-        let now = session.outputVolume
-        rest = min(max(now, 0.125), 0.875)
-        last = now
-        if rest != now, slider != nil {
-            moved = now
-            putBack()
-        }
+        steps = VolumeSteps(volume: session.outputVolume)
+        noteMoved()
+        putBack()
         watch = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
             guard let volume = change.newValue else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.changed(to: volume) } }
@@ -135,7 +127,6 @@ final class VolumeKeys: NSObject {
         watch = nil
         if let moved { set(moved) }
         moved = nil
-        puttingBack = false
         // The control stays a moment longer, so that giving the volume back shows no display.
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.running else { return }
@@ -145,27 +136,26 @@ final class VolumeKeys: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
-    /// The volume moved. A move that the app did not make is a press.
+    /// The volume moved. This runs the press, if it was one, and puts the volume back.
     private func changed(to volume: Float) {
-        guard running, abs(volume - last) > 0.001 else { return }
-        let ours = puttingBack && abs(volume - rest) < 0.001
-        let by = volume > last ? -1 : 1
-        last = volume
-        if ours {
-            puttingBack = false
-            return
-        }
-        press(by)
+        guard running else { return }
+        let rest = steps.rest
+        let by = steps.report(volume)
+        if steps.rest != rest { noteMoved() }
+        if let by { press(by) }
         putBack()
+    }
+
+    /// Keeps the person's own volume when it must be moved to its resting place.
+    private func noteMoved() {
+        moved = slider == nil || steps.isAtRest ? nil : steps.volume
     }
 
     /// Returns the volume to its resting place. Without the system's slider the volume
     /// stays where the press left it, and the buttons still work until the end of the range.
     private func putBack() {
-        guard slider != nil, abs(last - rest) > 0.001 else { return }
-        puttingBack = true
-        set(rest)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.puttingBack = false }
+        guard !steps.isAtRest else { return }
+        if slider == nil { steps.stay() } else { set(steps.restVolume) }
     }
 
     /// Sets the system volume through the system's own slider.

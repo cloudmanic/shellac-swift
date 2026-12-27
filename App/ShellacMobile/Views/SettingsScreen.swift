@@ -53,7 +53,7 @@ struct SettingsScreen: View {
                 } header: {
                     Text("Typing")
                 } footer: {
-                    Text("The message box under a terminal is the chat's own box. Turn it off to type in the terminal itself. The key toolbar has the keys a phone keyboard lacks, and the commands you use most. With the volume buttons on, Volume Up shows the message you sent before while you type, and Volume Down goes forward again. A dictation keyboard can also move the volume and bring back a message by mistake.")
+                    Text("The message box under a terminal is the chat's own box. Turn it off to type in the terminal itself. The key toolbar has the keys a phone keyboard lacks, and the commands you use most. With the volume buttons on, Volume Up shows the message you sent before while you type, and Volume Down goes forward again.")
                 }
                 Section {
                     Toggle("Show the Agents List", isOn: $model.settings.showAgentsInbox)
