@@ -91,8 +91,7 @@ struct MessageField: UIViewRepresentable {
     func updateUIView(_ view: PictureTextView, context: Context) {
         context.coordinator.parent = self
         view.onPictures = onPictures
-        // Text that is still being composed, such as with a Japanese keyboard, is left alone.
-        if view.text != text, view.markedTextRange == nil { view.text = text }
+        context.coordinator.show(text, in: view)
         let font = UIFont.systemFont(ofSize: size)
         if view.font != font { view.font = font }
         view.hint.font = font
@@ -127,20 +126,38 @@ struct MessageField: UIViewRepresentable {
     /// Takes the text view's reports and passes them to the app.
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: MessageField
+        /// The text the box and the app last agreed on. When the app's text is another one,
+        /// the app changed it, such as when it sent the message.
+        private var agreed = ""
 
         /// Binds the reports to one field.
         init(_ parent: MessageField) { self.parent = parent }
 
-        /// The person typed, so the app's copy of the text follows.
-        func textViewDidChange(_ view: UITextView) {
+        /// Puts the app's text in the box. A word the keyboard still composes, such as with a
+        /// Japanese or a dictation keyboard, is left alone unless the app changed the text.
+        /// Without that exception a sent message stays in the box.
+        func show(_ text: String, in view: UITextView) {
+            if view.text != text, view.markedTextRange == nil || text != agreed { view.text = text }
+            agreed = text
             (view as? PictureTextView)?.hint.isHidden = !view.text.isEmpty
-            if parent.text != view.text { parent.text = view.text }
         }
 
-        /// Return sends the message. A phone has no other key for it.
+        /// The person typed, so the app's copy of the text follows. A keyboard can also correct
+        /// a word just after the app sent the message and before the box is emptied. That
+        /// change is to text that is gone, so the app's text wins.
+        func textViewDidChange(_ view: UITextView) {
+            guard parent.text == agreed else { return show(parent.text, in: view) }
+            agreed = view.text
+            if parent.text != view.text { parent.text = view.text }
+            (view as? PictureTextView)?.hint.isHidden = !view.text.isEmpty
+        }
+
+        /// Return sends the message. A phone has no other key for it. The box is emptied at
+        /// once, so that the next key starts a new message.
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             guard text == "\n" else { return true }
             parent.onSubmit()
+            show(parent.text, in: view)
             return false
         }
 
