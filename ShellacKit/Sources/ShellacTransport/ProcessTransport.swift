@@ -43,6 +43,9 @@ public final class ProcessTransport: ByteTransport, @unchecked Sendable {
         process.standardInput = stdinPipe
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
+        // The process can end between two writes, most often while the Mac sleeps. macOS answers
+        // a write to its closed pipe by ending the whole app, unless the pipe opts out.
+        _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
         stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
