@@ -99,6 +99,7 @@ private struct PromptAlert: View {
         SwiftUI.Color.clear
             .alert(prompt?.title ?? "", isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } }), presenting: prompt) { ask in
                 TextField("Name", text: $text)
+                    .textInputAutocapitalization(.never)
                 Button("Save") {
                     let name = text.trimmingCharacters(in: .whitespaces)
                     if !name.isEmpty { ask.action(name) }

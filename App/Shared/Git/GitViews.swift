@@ -441,6 +441,9 @@ struct GitCommitBox: View {
         let fill = SwiftUI.Color(git.canCommit ? theme.interface.accent : theme.interface.hover)
         VStack(spacing: 8) {
             TextField("Message", text: $git.message, axis: .vertical)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
                 .lineLimit(1...6)
                 .textFieldStyle(.plain)
                 .font(.system(size: sizes.text))

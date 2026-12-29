@@ -39,7 +39,9 @@ struct NewSpaceSheet: View {
                     if project == nil {
                         LabeledContent("Project") {
                             HStack(spacing: 10) {
-                                TextField("Project", text: $projectName, prompt: Text("Optional")).multilineTextAlignment(.trailing)
+                                TextField("Project", text: $projectName, prompt: Text("Optional"))
+                                    .multilineTextAlignment(.trailing)
+                                    .textInputAutocapitalization(.never)
                                 if !model.projectNames.isEmpty {
                                     Menu {
                                         ForEach(model.projectNames, id: \.self) { existing in Button(existing) { projectName = existing } }

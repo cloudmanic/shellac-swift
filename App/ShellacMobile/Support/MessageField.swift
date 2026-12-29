@@ -79,6 +79,8 @@ struct MessageField: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.returnKeyType = .send
+        // Commands and file names are case sensitive, so only Shift makes a capital.
+        view.autocapitalizationType = .none
         view.isScrollEnabled = false
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.hint.text = placeholder
@@ -103,6 +105,9 @@ struct MessageField: UIViewRepresentable {
         let correction: UITextAutocorrectionType = literal ? .no : .default
         if view.autocorrectionType != correction {
             view.autocorrectionType = correction
+            // A shell does not know curly quotes, and reads a long dash as text, not as an option.
+            view.smartQuotesType = literal ? .no : .default
+            view.smartDashesType = literal ? .no : .default
             if view.isFirstResponder { view.reloadInputViews() }
         }
         if focused, !view.isFirstResponder, view.window != nil {

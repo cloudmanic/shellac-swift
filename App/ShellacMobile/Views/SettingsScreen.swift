@@ -177,7 +177,9 @@ struct AddMachineScreen: View {
         Form {
             Section {
                 LabeledContent("Name") {
-                    TextField("Name", text: $name, prompt: Text("Studio Mac")).multilineTextAlignment(.trailing)
+                    TextField("Name", text: $name, prompt: Text("Studio Mac"))
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
                 }
                 LabeledContent("Address") {
                     TextField("Address", text: $host, prompt: Text("studio.local"))
@@ -390,6 +392,7 @@ struct MachineScreen: View {
     private func field(_ key: WritableKeyPath<MachineConfig, String>) -> some View {
         TextField("", text: Binding(get: { draft?[keyPath: key] ?? "" }, set: { draft?[keyPath: key] = $0 }))
             .multilineTextAlignment(.trailing)
+            .textInputAutocapitalization(.never)
     }
 
     /// A text field for a detail that can be left empty.
