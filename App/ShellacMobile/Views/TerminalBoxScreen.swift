@@ -36,7 +36,8 @@ struct TerminalBoxScreen: View {
                         failed: { sendError = $0 }) {
             MessageBox(
                 input: input, composing: $composing, error: $sendError, working: terminal.agentState == .working,
-                placeholder: model.claudeProcess(in: terminal) == nil ? "Type a command" : "Message Claude Code", send: send
+                placeholder: model.claudeProcess(in: terminal) == nil ? "Type a command" : "Message Claude Code",
+                takesCommands: model.claudeProcess(in: terminal) == nil && terminal.agentState == nil, send: send
             ) {
                 model.interruptAgent(machineID: machineID, paneID: paneID)
             } footer: {

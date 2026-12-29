@@ -26,6 +26,8 @@ struct MessageBox<Footer: View>: View {
     let working: Bool
     /// The gray words in the empty box.
     var placeholder = "Message Claude Code"
+    /// True when the text goes to a shell. The keyboard then leaves every word as it was typed.
+    var takesCommands = false
     let send: () -> Void
     let stop: () -> Void
     /// What shows under the box.
@@ -59,7 +61,7 @@ struct MessageBox<Footer: View>: View {
                 HStack(alignment: .bottom, spacing: 0) {
                     addButton
                     MessageField(text: $input.draft, focused: $composing, placeholder: placeholder, size: chat.b, theme: theme,
-                                 literal: input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach)
+                                 literal: takesCommands || input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach)
                         .padding(.vertical, max(4, (44 - chat.lineHeight) / 2))
                     SendButton(ready: ready, working: working, send: send, stop: stop)
                 }
