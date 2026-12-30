@@ -787,6 +787,11 @@ final class MobileModel: ObservableObject {
         return program == "claude" || terminal.status?.app == "claude-code" ? foreground.pid : nil
     }
 
+    /// The shell that waits for a command in a terminal, or nil when another program runs there.
+    func shell(in terminal: CoreTerminal) -> String? {
+        claudeProcess(in: terminal) == nil ? terminal.foreground?.shell : nil
+    }
+
     /// The conversation reader for a pane. One is kept per pane so the chat is there at once
     /// when the person comes back to it.
     func chatFeed(machineID: String, paneID: String) -> ChatFeed? {
@@ -803,6 +808,10 @@ final class MobileModel: ObservableObject {
         let key = "\(machineID)/\(paneID)"
         if let existing = chatComposers[key] { return existing }
         let made = ChatComposer()
+        made.atShell = { [weak self] in
+            guard let self, let terminal = self.terminal(machineID: machineID, paneID: paneID) else { return false }
+            return self.shell(in: terminal) != nil
+        }
         chatComposers[key] = made
         return made
     }

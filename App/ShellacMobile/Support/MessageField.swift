@@ -29,8 +29,22 @@ enum ClipboardPictures {
 /// this one also offers it for a picture and hands the picture to its owner.
 final class PictureTextView: UITextView {
     var onPictures: (([UIImage]) -> Void)?
+    /// Called for the Tab key of a hardware keyboard. Nil when Tab types a tab.
+    var onTab: (() -> Void)?
     /// The words shown while the box is empty.
     let hint = UILabel()
+
+    /// Takes the Tab key while it completes words. Without the priority, iPadOS can use Tab to
+    /// move to another part of the screen.
+    override var keyCommands: [UIKeyCommand]? {
+        guard onTab != nil else { return super.keyCommands }
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabPressed))
+        tab.wantsPriorityOverSystemBehavior = true
+        return (super.keyCommands ?? []) + [tab]
+    }
+
+    /// Hands the Tab key to the owner.
+    @objc private func tabPressed() { onTab?() }
 
     /// Offers Paste when the clipboard holds a picture.
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -64,6 +78,10 @@ struct MessageField: UIViewRepresentable {
     let literal: Bool
     let onSubmit: () -> Void
     let onPictures: ([UIImage]) -> Void
+    /// Completes the word at the caret. Nil when Tab types a tab.
+    var onTab: (() -> Void)?
+    /// Gets a way to read the caret, and a way to show a text with the caret at a place.
+    var onReady: (_ caret: @escaping () -> Int?, _ show: @escaping (String, Int?) -> Void) -> Void = { _, _ in }
 
     /// The most lines the box shows before its text scrolls.
     private static let mostLines: CGFloat = 6
@@ -86,6 +104,15 @@ struct MessageField: UIViewRepresentable {
         view.hint.text = placeholder
         view.hint.isUserInteractionEnabled = false
         view.addSubview(view.hint)
+        let coordinator = context.coordinator
+        onReady({ [weak view, weak coordinator] in
+            guard let view, let coordinator else { return nil }
+            return coordinator.caret(in: view)
+        }, { [weak view, weak coordinator] text, caret in
+            guard let view, let coordinator else { return }
+            coordinator.show(text, in: view)
+            view.selectedRange = NSRange(location: min(caret ?? .max, view.text.utf16.count), length: 0)
+        })
         return view
     }
 
@@ -93,6 +120,7 @@ struct MessageField: UIViewRepresentable {
     func updateUIView(_ view: PictureTextView, context: Context) {
         context.coordinator.parent = self
         view.onPictures = onPictures
+        view.onTab = onTab
         context.coordinator.show(text, in: view)
         let font = UIFont.systemFont(ofSize: size)
         if view.font != font { view.font = font }
@@ -105,6 +133,8 @@ struct MessageField: UIViewRepresentable {
         let correction: UITextAutocorrectionType = literal ? .no : .default
         if view.autocorrectionType != correction {
             view.autocorrectionType = correction
+            // The spelling pop-up of a file name would cover the key toolbar.
+            view.spellCheckingType = literal ? .no : .default
             // A shell does not know curly quotes, and reads a long dash as text, not as an option.
             view.smartQuotesType = literal ? .no : .default
             view.smartDashesType = literal ? .no : .default
@@ -147,6 +177,13 @@ struct MessageField: UIViewRepresentable {
             (view as? PictureTextView)?.hint.isHidden = !view.text.isEmpty
         }
 
+        /// Where the caret is, in UTF-16 units. Nil when text is selected, and when the box does
+        /// not show the app's text yet, because the place is then in another text.
+        func caret(in view: UITextView) -> Int? {
+            guard view.text == parent.text, view.selectedRange.length == 0 else { return nil }
+            return view.selectedRange.location
+        }
+
         /// The person typed, so the app's copy of the text follows. A keyboard can also correct
         /// a word just after the app sent the message and before the box is emptied. That
         /// change is to text that is gone, so the app's text wins.
@@ -160,6 +197,11 @@ struct MessageField: UIViewRepresentable {
         /// Return sends the message. A phone has no other key for it. The box is emptied at
         /// once, so that the next key starts a new message.
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            // An add-on keyboard types a tab as text.
+            if text == "\t", let tab = parent.onTab {
+                tab()
+                return false
+            }
             guard text == "\n" else { return true }
             parent.onSubmit()
             show(parent.text, in: view)

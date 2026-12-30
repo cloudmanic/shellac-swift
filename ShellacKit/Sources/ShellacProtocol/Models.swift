@@ -57,6 +57,23 @@ public struct Foreground: Codable, Equatable, Sendable {
     public var name: String
     public var argv: [String]
     public var cwd: String
+
+    /// Builds a record from its parts.
+    public init(pid: Int, name: String, argv: [String], cwd: String) {
+        self.pid = pid
+        self.name = name
+        self.argv = argv
+        self.cwd = cwd
+    }
+
+    /// The shell that waits for a command, as a program to start. Nil when another program runs,
+    /// and for a shell that runs a script. A login shell has a dash before its name.
+    public var shell: String? {
+        guard let first = argv.first, argv.dropFirst().allSatisfy({ $0.hasPrefix("-") }) else { return nil }
+        let program = first.hasPrefix("-") ? String(first.dropFirst()) : first
+        let known: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ash", "ksh", "mksh", "tcsh", "csh"]
+        return known.contains((program as NSString).lastPathComponent) ? program : nil
+    }
 }
 
 /// One terminal as Core describes it. Only `address` is required so that records from older
