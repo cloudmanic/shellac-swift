@@ -32,12 +32,14 @@ struct TerminalBoxScreen: View {
     @State private var watcher = UUID()
 
     var body: some View {
+        let shell = model.shell(in: terminal)
         ToolbarTerminal(machineID: machineID, paneID: paneID, terminal: terminal, input: input, composing: $composing,
-                        failed: { sendError = $0 }) {
+                        tab: completeWord, failed: { sendError = $0 }) {
             MessageBox(
                 input: input, composing: $composing, error: $sendError, working: terminal.agentState == .working,
                 placeholder: model.claudeProcess(in: terminal) == nil ? "Type a command" : "Message Claude Code",
-                takesCommands: model.claudeProcess(in: terminal) == nil && terminal.agentState == nil, send: send
+                takesCommands: model.claudeProcess(in: terminal) == nil && terminal.agentState == nil,
+                tab: shell == nil ? nil : { _ = completeWord() }, send: send
             ) {
                 model.interruptAgent(machineID: machineID, paneID: paneID)
             } footer: {
@@ -59,6 +61,11 @@ struct TerminalBoxScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: terminal.currentDirectory) { await loadCommands() }
         .onChange(of: input.draft) { _, text in if text.hasSuffix("/") { Task { await loadCommands() } } }
+        // The first Tab on a command needs the shell's setup, which is slow to read.
+        .task(id: composing ? shell : nil) {
+            guard composing, let shell, let session = model.session(machineID) else { return }
+            _ = try? await ShellCompletion.setup(shell: shell, session: session)
+        }
         .onChange(of: composing) { _, on in
             if on {
                 model.paneFocused(machineID: machineID, paneID: paneID)
@@ -70,8 +77,25 @@ struct TerminalBoxScreen: View {
         .onDisappear { VolumeKeys.shared.release(watcher) }
     }
 
-    /// Reads the slash commands of the machine and folder the terminal works in.
+    /// Completes the word in the box, when the box holds a command line for a shell. False when
+    /// the key has nothing to complete here and can go to the terminal.
+    private func completeWord() -> Bool {
+        guard let shell = model.shell(in: terminal), !input.draft.isEmpty else { return false }
+        Task {
+            do {
+                let found = try await input.completeWord(session: model.session(machineID), shell: shell, folder: terminal.currentDirectory)
+                sendError = nil
+                if !found { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            } catch {
+                sendError = "Tab did not work. \(ChatScreen.reason(error))"
+            }
+        }
+        return true
+    }
+
+    /// Reads the slash commands of the machine and folder the terminal works in. A shell has none.
     private func loadCommands() async {
+        guard !input.atShell() else { return }
         await input.load(session: model.session(machineID), folder: terminal.currentDirectory)
     }
 

@@ -99,6 +99,7 @@ enum ToolbarKey: String, CaseIterable, Identifiable {
         switch self {
         case .esc: "Stops the agent, or closes its menu"
         case .ctrl: "Control keys, such as Control-C"
+        case .tab: "Completes a command or a file name"
         case .shiftTab: "Changes the mode of Claude Code"
         case .arrows: "Arrow keys and Return, in a pad over the terminal"
         case .commands: "The commands of the agent in the pane"

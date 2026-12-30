@@ -20,7 +20,8 @@ enum KeyPanel {
 /// as the message box. The toolbar's pop-ups open over the bottom of the terminal, so the
 /// terminal keeps its size while one is open.
 ///
-/// Keys go to the program in the terminal, even while the message box has the keyboard.
+/// Keys go to the program in the terminal, even while the message box has the keyboard. Only
+/// Tab stays in the box, to complete a word of a command line that is typed there.
 /// Text that is not sent, such as a symbol, goes where the person types.
 struct ToolbarTerminal<Box: View>: View {
     @EnvironmentObject private var model: MobileModel
@@ -33,6 +34,8 @@ struct ToolbarTerminal<Box: View>: View {
     var input: ChatComposer?
     /// True while the message box has the keyboard.
     var composing: Binding<Bool>?
+    /// Completes the word in the message box. False when Tab must go to the terminal.
+    var tab: () -> Bool = { false }
     /// Shows why a command was not sent.
     var failed: (String) -> Void = { _ in }
     @ViewBuilder var box: Box
@@ -227,7 +230,9 @@ struct ToolbarTerminal<Box: View>: View {
         let view = controller.view
         switch key {
         case .esc: view.send([0x1b])
-        case .tab: view.send([0x09])
+        case .tab:
+            // A person who types in the terminal itself wants the shell's own Tab.
+            if boxHidden || view.isFirstResponder || !tab() { view.send([0x09]) }
         case .shiftTab: view.send([0x1b, 0x5b, 0x5a])
         case .enter: view.send([0x0d])
         case .backspace: view.send([0x7f])

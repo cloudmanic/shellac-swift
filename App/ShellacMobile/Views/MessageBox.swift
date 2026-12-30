@@ -28,6 +28,9 @@ struct MessageBox<Footer: View>: View {
     var placeholder = "Message Claude Code"
     /// True when the text goes to a shell. The keyboard then leaves every word as it was typed.
     var takesCommands = false
+    /// Completes the word at the caret, for the Tab key of a hardware keyboard. Nil when Tab
+    /// types a tab.
+    var tab: (() -> Void)?
     let send: () -> Void
     let stop: () -> Void
     /// What shows under the box.
@@ -61,7 +64,10 @@ struct MessageBox<Footer: View>: View {
                 HStack(alignment: .bottom, spacing: 0) {
                     addButton
                     MessageField(text: $input.draft, focused: $composing, placeholder: placeholder, size: chat.b, theme: theme,
-                                 literal: takesCommands || input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach)
+                                 literal: takesCommands || input.draft.hasPrefix("/"), onSubmit: send, onPictures: attach, onTab: tab) { caret, show in
+                        input.caret = caret
+                        input.show = show
+                    }
                         .padding(.vertical, max(4, (44 - chat.lineHeight) / 2))
                     SendButton(ready: ready, working: working, send: send, stop: stop)
                 }
@@ -118,15 +124,15 @@ struct MessageBox<Footer: View>: View {
     }
 
     /// Takes a row of the command list. A row that needs nothing more is sent. Other rows are
-    /// put in the box for the person to finish. A name that was already typed in full is sent
-    /// as it is.
+    /// put in the box for the person to finish. A command that was already typed in full is
+    /// sent as it is. In a shell nothing is sent, because a name is only a part of the line.
     private func accept(_ row: ChatComposer.Suggestion) {
         let whole = row.fill.trimmingCharacters(in: .whitespaces)
-        if row.runs || input.draft == whole {
+        if row.runs || (input.draft == whole && !input.atShell()) {
             input.draft = whole
             send()
         } else {
-            input.draft = row.fill
+            input.put(row.fill, caret: row.caret)
         }
     }
 

@@ -133,6 +133,18 @@ final class DebugBridge {
         case "chat-open-tools": ChatTesting.openTools = rest == "on"
         case "chat-draft":
             if let current { model.chatComposer(machineID: current.ref.machineID, paneID: current.pane).draft = rest }
+        case "tab-key":
+            // Completes the word in the message box, as Tab does, and says what the box holds.
+            guard let current, let terminal = model.terminal(machineID: current.ref.machineID, paneID: current.pane), let shell = model.shell(in: terminal) else { return say("tab-key: no shell") }
+            let composer = model.chatComposer(machineID: current.ref.machineID, paneID: current.pane)
+            Task {
+                do {
+                    let found = try await composer.completeWord(session: model.session(current.ref.machineID), shell: shell, folder: terminal.currentDirectory)
+                    say("tab-key found=\(found) draft=[\(composer.draft)] rows=\(composer.suggestions.map(\.title).joined(separator: ","))")
+                } catch {
+                    say("tab-key failed \(error)")
+                }
+            }
         case "chat-send":
             guard let current else { return }
             Task {

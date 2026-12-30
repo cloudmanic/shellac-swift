@@ -9,8 +9,9 @@
 import ShellacKit
 import SwiftUI
 
-/// What the person is typing in a chat box, and the slash commands that fit it. It is an
-/// object and not view state, so that a key press always reads the text as it is now.
+/// What the person is typing in a chat box, and the slash commands that fit it. When the text
+/// goes to a shell, the list holds the names that Tab found. It is an object and not view
+/// state, so that a key press always reads the text as it is now.
 @MainActor
 final class ChatComposer: ObservableObject {
     /// One row of the pop-up list.
@@ -53,6 +54,16 @@ final class ChatComposer: ObservableObject {
 
     /// Reads where the caret is in the box, in UTF-16 units. The view that owns the box sets it.
     var caret: (() -> Int?)?
+    /// Shows a text in the box with the caret at a place, in UTF-16 units, or at the end. The
+    /// view that owns the box sets it.
+    var show: ((String, Int?) -> Void)?
+    /// True while the text goes to a shell that waits for a command.
+    var atShell: () -> Bool = { false }
+
+    /// The most names the list shows. A longer list is no help on a small screen.
+    private static let mostNames = 100
+    /// True while the machine looks for names.
+    private var completing = false
 
     private var commands = ClaudeCommands.merged(found: [])
     /// The text for which the person closed the list with Escape.
@@ -76,10 +87,15 @@ final class ChatComposer: ObservableObject {
     /// Works out the list for the text in the box. While the name is typed the list holds
     /// commands. After the name, it holds the command's values, when it has a fixed set. In
     /// the middle of a message, it holds the skills that fit the word at the caret.
+    ///
+    /// In a shell, a slash starts a path. The list then holds what Tab found, and closes when
+    /// the text changes.
     private func refresh() {
         var rows: [Suggestion] = []
         // A recalled command is shown as it was sent, with no list over it.
-        if draft.hasPrefix("/"), draft != closedFor, recalling == nil {
+        if atShell() {
+            rows = []
+        } else if draft.hasPrefix("/"), draft != closedFor, recalling == nil {
             let body = draft.dropFirst()
             if !body.contains(where: \.isWhitespace) {
                 rows = ClaudeCommands.matches(String(body), in: commands).map { command in
@@ -112,6 +128,46 @@ final class ChatComposer: ObservableObject {
     func move(_ by: Int) {
         guard !suggestions.isEmpty else { return }
         selected = (selected + by + suggestions.count) % suggestions.count
+    }
+
+    /// Puts a text in the box with the caret at a place, or at the end.
+    func put(_ text: String, caret: Int? = nil) {
+        draft = text
+        show?(text, caret)
+    }
+
+    /// Completes the word at the caret, as Tab does in a shell. One name that fits goes in the
+    /// box. With more, the box gets the start they share, and the list shows them. Tab with the
+    /// list open takes the marked name. False when no name fits.
+    func completeWord(session: MachineSession?, shell: String, folder: String?) async throws -> Bool {
+        if let row = current {
+            put(row.fill, caret: row.caret)
+            return true
+        }
+        guard !completing else { return true }
+        let line = draft
+        let at = caret?() ?? line.utf16.count
+        guard let word = ShellCompletion.word(in: line, caret: at) else { return false }
+        guard let session else { throw SessionError.notConnected }
+        completing = true
+        defer { completing = false }
+        let names = try await ShellCompletion.names(for: word, folder: folder, shell: shell, session: session)
+        // The person typed on while the machine looked, so the names are for an old word.
+        guard draft == line, (caret?() ?? at) == at else { return true }
+        guard let first = names.first else { return false }
+        guard names.count > 1 else {
+            let filled = word.filled(with: first)
+            put(filled.text, caret: filled.caret)
+            return true
+        }
+        let filled = word.filled(withStartOf: names)
+        put(filled.text, caret: filled.caret)
+        suggestions = names.prefix(Self.mostNames).map { name in
+            let row = word.filled(with: name)
+            return Suggestion(id: name.name, title: name.name + (name.isDirectory ? "/" : ""), hint: "", detail: "", fill: row.text, runs: false, caret: row.caret)
+        }
+        selected = 0
+        return true
     }
 
     /// Notes a message that was sent, so that the arrows can bring it back.
@@ -175,7 +231,7 @@ final class ChatComposer: ObservableObject {
     }
 }
 
-/// The list of slash commands that shows above the chat box.
+/// The list of slash commands, or of the names that Tab found, that shows above the chat box.
 struct SlashMenu: View {
     @Environment(\.theme) private var theme
     @ObservedObject var composer: ChatComposer
